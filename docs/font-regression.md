@@ -1,0 +1,3 @@
+# Font regression evidence
+
+The real WASM runtime matrix run 46572207417 generated a valid text-fonts PDF. Its pass-three log wrapped the font filename as `sfrm1000.p` followed by `fb` on the next line. This caused a false-negative literal substring assertion. Independent `pdffonts` inspection of the resulting PDF reported two embedded subset Type 1 SFRM1000 fonts, with custom encodings. The regression tests now normalize line endings before checking the font name. The two other matrix failures (Beamer runtime graphics and missing French babel language files) remain open. The Android candidate must still be verified separately.

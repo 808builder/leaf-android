@@ -185,7 +185,7 @@ public class CompilerSmokeTest {
     "{\\font\\leaf=tcrm1000 at 10pt\\leaf\\char176}\\end{document}").getBytes(StandardCharsets.UTF_8));
    AtomicReference<String> log=new AtomicReference<>();
    assertNotNull(runCompiler(scenario,dir,main,pdf,true,log));
-   assertTrue("Scalable TS1 font not embedded: "+log.get(),log.get().contains("sfrm1000.pfb"));
+   assertTrue("Scalable TS1 font not embedded: "+log.get(),log.get().replace("\r","").replace("\n","").contains("sfrm1000.pfb"));
    assertFalse(log.get(),log.get().contains("Font tcrm1000 at 600 not found"));
    assertNotNull(renderHash(pdf));
   }

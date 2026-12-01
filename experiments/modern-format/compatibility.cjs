@@ -88,7 +88,7 @@ const cases = [
    await write(name+'.tex',Buffer.from(source));
    const result=await compile(name+'.tex');
    assert.ok(!/There were undefined references|There were undefined citations|Undefined control sequence/.test(result.log));
-   if(name==='text-fonts')assert.ok(result.log.includes('sfrm1000.pfb'),'Scalable TS1 font not embedded');
+   if(name==='text-fonts')assert.ok(result.log.replace(/\r?\n/g,'').includes('sfrm1000.pfb'),'Scalable TS1 font not embedded');
    report.push({name,status:'pass',pdfBytes:result.pdf.byteLength,unresolvedLookups:[...missing].sort()});
    console.log('PASS: '+name);
   }catch(e){

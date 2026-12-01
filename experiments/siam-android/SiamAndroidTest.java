@@ -49,7 +49,7 @@ public class SiamAndroidTest {
    assertNotNull("SIAM log: "+log.get(),result.get());
    String messages=log.get();
    assertTrue(messages.contains("siamart250211"));
-   assertTrue(messages,messages.contains("sfrm1000.pfb"));
+   assertTrue(messages,messages.replace("\r","").replace("\n","").contains("sfrm1000.pfb"));
    assertTrue(messages,messages.contains("Converted figs/fig12.eps -> figs/fig12-eps-converted-to.pdf"));
    assertTrue(new File(project,"paper/figs/fig12.eps").isFile());
    assertFalse(new File(project,"paper/figs/fig12-eps-converted-to.pdf").exists());
