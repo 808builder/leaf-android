@@ -29,6 +29,8 @@ final class LocalCompiler {
   this.activity=a;this.project=project;this.output=output;this.callback=callback;
   temp=new File(output.getParentFile(),"compile-"+UUID.randomUUID()+".tmp");
   collect(project);
+  // Finder/ZIP metadata must not change the effective LaTeX working directory.
+  files.removeIf(f->archiveMetadata(project.toPath().relativize(f.toPath()).toString()));
   workingRoot=project;
   // A ZIP often contains a single enclosing folder. Compile from that folder.
   File parent=main.getParentFile();
@@ -41,6 +43,25 @@ final class LocalCompiler {
   }
   JSONObject data=new JSONObject();data.put("files",array);data.put("main",relative(main));job=data.toString();
  }
+ static boolean archiveMetadata(String path){
+  for(String part:path.split("/"))if(part.equals("__MACOSX")||part.equals(".DS_Store")||part.equals("Thumbs.db"))return true;
+  return false;
+ }
+ private String figureDiagnostics(String log){
+  if(log==null)log="";
+  String lower=log.toLowerCase(Locale.ROOT);
+  if(!lower.contains("not found")&&!lower.contains("cannot find")&&!lower.contains("unable to load")&&!lower.contains("unknown graphics extension"))return log;
+  StringBuilder extra=new StringBuilder("\n\n--- Leaf local file diagnostics ---\nCompile directory: ");
+  String dir=project.toPath().relativize(workingRoot.toPath()).toString();extra.append(dir.isEmpty()?"(project root)":dir).append("\nMain source: ").append(jobMain()).append("\nFiles supplied: ").append(files.size()).append("\nGraphics files supplied (compiler-relative, case-sensitive):\n");
+  int count=0;
+  for(File f:files)if(f.getName().matches("(?i).*\\.(pdf|png|jpe?g|eps|svg|tiff?|bmp|webp|mps)$")){
+   if(count<100)extra.append("  ").append(relative(f)).append(" (").append(f.length()).append(" bytes)\n");count++;
+  }
+  if(count==0)extra.append("  (none)\n");else if(count>100)extra.append("  ... ").append(count-100).append(" more\n");
+  extra.append("Check exact folder, filename case and extension. Offline pdfTeX supports PDF, PNG and JPEG directly; EPS/SVG may require conversion.\n");
+  return log+extra;
+ }
+ private String jobMain(){try{return new JSONObject(job).optString("main");}catch(JSONException e){return "(unknown)";}}
  private String relative(File f){return workingRoot.toPath().relativize(f.toPath()).toString();}
  private void collect(File dir)throws IOException{
   File[] entries=dir.listFiles();if(entries==null)throw new IOException("Cannot read project directory");
@@ -146,6 +167,6 @@ final class LocalCompiler {
     java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
    }
   }catch(Exception e){ok=false;log=e.toString();}
-  temp.delete();callback.done(ok?output:null,log);
+  temp.delete();callback.done(ok?output:null,ok?log:figureDiagnostics(log));
  }
 }
