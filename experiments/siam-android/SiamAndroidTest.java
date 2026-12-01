@@ -34,8 +34,8 @@ public class SiamAndroidTest {
      byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)zip.write(buf,0,n);
     }
     zip.closeEntry();
-    entry(zip,"paper/main.tex","\\documentclass[review]{siamart250211}\n\\usepackage{graphicx}\\graphicspath{{figs/}}\n\\title{Leaf compatibility test}\\author{Test Author}\n\\begin{document}\\maketitle\\begin{abstract}A synthetic test.\\end{abstract}\\input{sections/model}\\bibliographystyle{plain}\\bibliography{refs}\\end{document}");
-    entry(zip,"paper/sections/model.tex","\\section{Test}\\begin{equation}\\label{eq:one}x^2=1\\end{equation}\\begin{lemma}\\label{lem:one}A test lemma.\\end{lemma}See \\cref{lem:one} and \\cref{eq:one}, and \\cite{example}.\\begin{figure}[ht]\\centering\\includegraphics[width=3cm]{fig12}\\caption{EPS test figure.}\\label{fig:eps}\\end{figure}See \\cref{fig:eps}.");
+    entry(zip,"paper/main.tex","\\documentclass[review]{siamart250211}\n\\usepackage{graphicx,textcomp,tikz,subcaption}\\graphicspath{{figs/}}\n\\title{Leaf compatibility test}\\author{Test Author}\n\\begin{document}\\maketitle\\begin{abstract}A synthetic test.\\end{abstract}\\input{sections/model}\\bibliographystyle{plain}\\bibliography{refs}\\end{document}");
+    entry(zip,"paper/sections/model.tex","\\section{Test}\\begin{equation}\\label{eq:one}x^2=1\\end{equation}\\begin{lemma}\\label{lem:one}A test lemma.\\end{lemma}See \\cref{lem:one} and \\cref{eq:one}, and \\cite{example}.\\begin{figure}[ht]\\centering\\includegraphics[width=3cm]{fig12}\\caption{EPS test figure.}\\label{fig:eps}\\end{figure}See \\cref{fig:eps}. Text symbols: \\textdegree, \\textmu, \\textperthousand. {\\font\\leaf=tcrm1000 at 10pt\\leaf\\char176}");
     entry(zip,"paper/figs/fig12.eps","%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 80\n%%EndComments\n0 0 1 setrgbcolor 10 10 80 60 rectfill\nshowpage\n%%EOF\n");
     entry(zip,"paper/refs.bib","@book{example,author={Example, A.},title={Mathematics},year={2022},publisher={Press}}");
    }
@@ -49,6 +49,7 @@ public class SiamAndroidTest {
    assertNotNull("SIAM log: "+log.get(),result.get());
    String messages=log.get();
    assertTrue(messages.contains("siamart250211"));
+   assertTrue(messages,messages.contains("sfrm1000.pfb"));
    assertTrue(messages,messages.contains("Converted figs/fig12.eps -> figs/fig12-eps-converted-to.pdf"));
    assertTrue(new File(project,"paper/figs/fig12.eps").isFile());
    assertFalse(new File(project,"paper/figs/fig12-eps-converted-to.pdf").exists());

@@ -175,6 +175,21 @@ public class CompilerSmokeTest {
    assertNotNull(renderHash(pdf));
   }
  }
+ @Test public void textCompanionFontFromPhysicalPhoneReport() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"ts1-font-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   File main=new File(dir,"main.tex"),pdf=new File(dir,"out.pdf");
+   Files.write(main.toPath(),("\\documentclass{article}\n\\usepackage[T1]{fontenc}\\usepackage{textcomp}\n"+
+    "\\begin{document}\\normalsize Text symbols: \\textdegree, \\textmu, \\textperthousand, \\textcopyright, \\textbullet.\n"+
+    "{\\font\\leaf=tcrm1000 at 10pt\\leaf\\char176}\\end{document}").getBytes(StandardCharsets.UTF_8));
+   AtomicReference<String> log=new AtomicReference<>();
+   assertNotNull(runCompiler(scenario,dir,main,pdf,true,log));
+   assertTrue("Scalable TS1 font not embedded: "+log.get(),log.get().contains("sfrm1000.pfb"));
+   assertFalse(log.get(),log.get().contains("Font tcrm1000 at 600 not found"));
+   assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
