@@ -15,12 +15,33 @@ import java.util.zip.*;
 public class MainActivity extends Activity {
  EditText editor; TextView title,status; File project,source,main; boolean loading; LocalCompiler compiler; String compileLog=""; Button compileButton; PdfPane pdfPane; LinearLayout keys; LinearLayout bar;
  final int LIMIT=4*1024*1024;
+ final Handler editHandler=new Handler(Looper.getMainLooper());
+ boolean dirty=false;
+ final Runnable autosave=()->{if(dirty&&compiler==null&&save())status.setText("Saved locally • compile to update PDF");};
+ final Runnable recolor=()->SourceColors.apply(editor.getText());
+ int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle b){super.onCreate(b);
- LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,40,20,20);root.setBackgroundColor(0xffe8efe7);
+ LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xffe8efe7);
+ root.setOnApplyWindowInsetsListener((v,i)->{
+  v.setPadding(dp(12)+i.getSystemWindowInsetLeft(),dp(8)+i.getSystemWindowInsetTop(),dp(12)+i.getSystemWindowInsetRight(),dp(8)+i.getSystemWindowInsetBottom());return i.consumeSystemWindowInsets();});
  title=new TextView(this);title.setTextSize(24);root.addView(title);
  bar=new LinearLayout(this);root.addView(bar);
  button(bar,"Projects",()->library());button(bar,"Import",()->pick());button(bar,"Files",()->files());button(bar,"Export",()->export());
- editor=new EditText(this);editor.setTypeface(Typeface.MONOSPACE);editor.setTextSize(15);editor.setGravity(Gravity.TOP);editor.setInputType(131073);root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));
+ editor=new EditText(this);editor.setTypeface(Typeface.MONOSPACE);editor.setTextSize(15);editor.setGravity(Gravity.TOP);editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+ editor.setTypeface(Typeface.MONOSPACE);editor.setTextColor(0xff202b25);editor.setBackgroundColor(0xfffafbf8);editor.setPadding(dp(10),dp(10),dp(10),dp(10));
+ editor.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+ root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));
+ editor.addTextChangedListener(new android.text.TextWatcher(){
+  public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+  public void onTextChanged(CharSequence s,int start,int before,int count){}
+  public void afterTextChanged(android.text.Editable e){
+   if(loading)return;
+   dirty=true;editHandler.removeCallbacks(autosave);editHandler.postDelayed(autosave,700);
+   editHandler.removeCallbacks(recolor);editHandler.postDelayed(recolor,180);
+  }
+ });
+ LinearLayout navigation=new LinearLayout(this);root.addView(navigation);
+ button(navigation,"Find",()->findText());button(navigation,"Outline",()->outline());
  keys=new LinearLayout(this);root.addView(keys);for(String k:new String[]{"\\","{","}","$","_","^","&"})button(keys,k,()->{int a=Math.max(0,editor.getSelectionStart()),z=Math.max(0,editor.getSelectionEnd());editor.getText().replace(Math.min(a,z),Math.max(a,z),k);});
  pdfPane=new PdfPane(this);root.addView(pdfPane,new LinearLayout.LayoutParams(-1,0,1));pdfPane.setVisibility(View.GONE);
  LinearLayout tools=new LinearLayout(this);root.addView(tools);
@@ -33,11 +54,13 @@ public class MainActivity extends Activity {
  void newExample()throws IOException{project=new File(getFilesDir(),"project-"+UUID.randomUUID());if(!project.mkdir())throw new IOException("Cannot create project");main=new File(project,"main.tex");Files.write(main.toPath(),"\\documentclass{article}\n\\begin{document}\nHello Leaf!\n\\end{document}\n".getBytes(StandardCharsets.UTF_8));getPreferences(0).edit().putString("name:"+project.getName(),"Example project").apply();remember();}
  void remember(){getPreferences(0).edit().putString("project",project.getName()).putString("main",relative(main)).putString("root:"+project.getName(),relative(main)).apply();}
  String relative(File f){return project.toPath().relativize(f.toPath()).toString();}
- void open(File f)throws IOException{if(f.length()>LIMIT)throw new IOException("Source file exceeds editor limit");String s=new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8);source=f;editor.setText(s);editor.setSelection(Math.min(s.length(),Math.max(0,getPreferences(0).getInt("cursor:"+project.getName()+":"+relative(f),0))));title.setText("leaf. / "+relative(f));getPreferences(0).edit().putString("last:"+project.getName(),relative(f)).apply();}
- boolean save(){if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();try{File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}return true;}catch(Exception e){error(e);return false;}}
+ void open(File f)throws IOException{if(f.length()>LIMIT)throw new IOException("Source file exceeds editor limit");String s=new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8);editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);source=f;loading=true;
+ try{editor.setText(s);SourceColors.apply(editor.getText());dirty=false;}finally{loading=false;}
+ editor.setSelection(Math.min(s.length(),Math.max(0,getPreferences(0).getInt("cursor:"+project.getName()+":"+relative(f),0))));title.setText("leaf. / "+relative(f));getPreferences(0).edit().putString("last:"+project.getName(),relative(f)).apply();}
+ boolean save(){editHandler.removeCallbacks(autosave);if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();if(!dirty)return true;try{File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}dirty=false;return true;}catch(Exception e){error(e);return false;}}
  File pdfFile(){return new File(getFilesDir(),project.getName()+".pdf");}
- void showEditor(){pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);}
- void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{pdfPane.open(pdfFile());editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){error(e);}}
+ void showEditor(){pdfPane.rememberPosition();pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);}
+ void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{if(!save())return;editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);pdfPane.open(pdfFile());((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){error(e);}}
  void compile(){
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
@@ -53,8 +76,25 @@ public class MainActivity extends Activity {
   }catch(Exception e){if(compiler!=null)compiler.cancel();compiler=null;unlock();error(e);}
  }
  void unlock(){editor.setEnabled(true);keys.setEnabled(true);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(true);for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);compileButton.setText("Compile");}
- @Override protected void onDestroy(){if(compiler!=null)compiler.cancel();pdfPane.close();super.onDestroy();}
- @Override protected void onPause(){save();super.onPause();}
+ @Override protected void onDestroy(){editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.close();super.onDestroy();}
+ @Override protected void onPause(){save();pdfPane.rememberPosition();super.onPause();}
+ void findText(){
+  if(compiler!=null||source==null)return;showEditor();
+  EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Text or LaTeX command");
+  new AlertDialog.Builder(this).setTitle("Find in "+source.getName()).setView(field).setPositiveButton("Find next",(d,w)->{
+   String q=field.getText().toString();if(q.isEmpty())return;String text=editor.getText().toString();
+   int i=text.indexOf(q,Math.max(0,editor.getSelectionEnd()));if(i<0)i=text.indexOf(q);
+   if(i<0){status.setText("No match");return;}editor.requestFocus();editor.setSelection(i,i+q.length());status.setText("Match at character "+(i+1));
+  }).setNegativeButton("Cancel",null).show();
+ }
+ void outline(){
+  if(compiler!=null||source==null)return;showEditor();
+  java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\\\(chapter|section|subsection|subsubsection)\\*?\\s*\\{([^{}\\n]{1,200})\\}").matcher(editor.getText());
+  ArrayList<String> labels=new ArrayList<>();ArrayList<Integer> positions=new ArrayList<>();
+  while(m.find()&&labels.size()<1000){labels.add(("subsection".equals(m.group(1))?"  ":"subsubsection".equals(m.group(1))?"    ":"")+m.group(2));positions.add(m.start());}
+  if(labels.isEmpty()){status.setText("No sections in this source file");return;}
+  new AlertDialog.Builder(this).setTitle("File outline").setItems(labels.toArray(new String[0]),(d,n)->{editor.requestFocus();editor.setSelection(positions.get(n));}).setPositiveButton("Close",null).show();
+ }
  void error(Exception e){status.setText("Error: "+e.getMessage());}
  void library(){
   if(compiler!=null||!save())return;
