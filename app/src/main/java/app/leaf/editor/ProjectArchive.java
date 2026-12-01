@@ -43,5 +43,29 @@ public final class ProjectArchive {
    char[] b=new char[65536];int n=reader.read(b);return n>0&&new String(b,0,n).contains("\\documentclass");
   }
  }
+ /** Export exact source bytes and supporting assets, excluding internal save remnants. */
+ public static void export(File project,OutputStream output)throws IOException{
+  String root=project.getCanonicalPath()+File.separator;
+  List<File> files=new ArrayList<>();enumerate(project,files);files.sort(Comparator.comparing(File::getPath));
+  if(files.size()>4096)throw new IOException("Too many project files");
+  long total=0;
+  try(ZipOutputStream zip=new ZipOutputStream(output)){
+   byte[] buffer=new byte[16384];
+   for(File f:files){
+    if(!f.getCanonicalPath().startsWith(root))throw new IOException("File outside project");
+    String path=project.toPath().relativize(f.toPath()).toString().replace(File.separatorChar,'/');
+    zip.putNextEntry(new ZipEntry(path));
+    try(InputStream in=new FileInputStream(f)){int n;while((n=in.read(buffer))!=-1){total+=n;if(total>MAX_BYTES)throw new IOException("Project exceeds size limit");zip.write(buffer,0,n);}}
+    zip.closeEntry();
+   }
+  }
+ }
+ private static void enumerate(File dir,List<File> files)throws IOException{
+  File[] entries=dir.listFiles();if(entries==null)throw new IOException("Cannot read project");
+  for(File f:entries){
+   if(f.getName().startsWith(".leaf-save-"))continue;
+   if(f.isDirectory())enumerate(f,files);else files.add(f);
+  }
+ }
  static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);f.delete();}
 }
