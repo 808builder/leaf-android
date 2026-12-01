@@ -1,0 +1,37 @@
+name: Runtime font sizing
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/runtime-sizing/**'
+      - '.github/workflows/runtime-sizing.yml'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve verified resource archives
+        uses: actions/download-artifact@v4
+        with:
+          name: experimental-runtime-packs
+          run-id: 46573974803
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-packs
+      - name: Retrieve successful compiler resource traces
+        uses: actions/download-artifact@v4
+        with:
+          name: modern-format-diagnostics
+          run-id: 46573974803
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-traces
+      - name: Measure candidate default font families and optional packs
+        run: |
+          python3 experiments/runtime-sizing/font-profile.py /tmp/leaf-packs /tmp/leaf-traces/matrix/compatibility.json /tmp/leaf-sizing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: font-profile
+          path: /tmp/leaf-sizing/
