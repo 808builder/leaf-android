@@ -7,6 +7,7 @@ on:
       - '.github/workflows/native-engine.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   host-bundle-biber:
     runs-on: ubuntu-22.04
@@ -31,7 +32,6 @@ jobs:
           path: /tmp/leaf-native-host/android-fixture/
           if-no-files-found: error
   android-native:
-    needs: host-bundle-biber
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -68,6 +68,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: native-android-cache-fixture
+          run-id: 46700191500
+          github-token: ${{ github.token }}
           path: /tmp/leaf-native-cache
       - name: Verify cache fixture
         run: |

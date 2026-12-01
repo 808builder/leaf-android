@@ -1,0 +1,58 @@
+name: Native Perl feasibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/native-engine/perl-probe.sh'
+      - '.github/workflows/native-perl.yml'
+permissions:
+  contents: read
+jobs:
+  perl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Prepare pinned NDK and host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential curl xz-utils perl
+          if [ ! -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang" ]; then
+            sdkmanager 'ndk;27.2.12479018'
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build standalone Android Perl and core extensions
+        run: bash experiments/native-engine/perl-probe.sh /tmp/leaf-perl
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Perl and core XS modules on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -partition-size 4096
+          script: |
+            adb shell mkdir -p /data/local/tmp/leaf-perl
+            adb push /tmp/leaf-perl/stage/leaf-perl/. /data/local/tmp/leaf-perl/
+            adb shell 'chmod 755 /data/local/tmp/leaf-perl/bin/perl'
+            adb shell 'cd /data/local/tmp/leaf-perl && export LD_LIBRARY_PATH=$(find lib -name libperl.so | head -1 | xargs dirname | sed "s|^|/data/local/tmp/leaf-perl/|") && export PERL5LIB=$(find lib -name Config.pm | head -1 | xargs dirname | sed "s|^|/data/local/tmp/leaf-perl/|"):/data/local/tmp/leaf-perl/lib/5.36.3:/data/local/tmp/leaf-perl/lib/perl5/5.36.3 && bin/perl -MConfig -MDigest::SHA -MEncode -MUnicode::Normalize -e "print qq(Leaf native Perl OK\\n)"' | tee /tmp/leaf-perl/results/emulator.txt
+            grep -F 'Leaf native Perl OK' /tmp/leaf-perl/results/emulator.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-perl-diagnostics
+          path: /tmp/leaf-perl/results/
+          if-no-files-found: warn
