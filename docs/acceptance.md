@@ -21,3 +21,15 @@ Zip the contents of examples/revision-demo (main.tex at archive root). Import th
 Initial engine is pdfTeX only, with a subset of TeX Live 2019 runtime packages. No external shell commands, Biber, or guaranteed compatibility with modern class files. Package assets are flattened by basename, so collisions require investigation. This is an offline experimental architecture, not a comprehensive TeX distribution. CI success is not a substitute for physical-device testing.
 
 Before external distribution: review upstream AGPL requirements and all bundled TeX Live package/font licensing, supply corresponding source and license notices as required, and review Android application security and accessibility.
+
+## Latest alpha acceptance additions
+
+- Download only the `leaf-alpha-verified` artifact from a successful current CI run. The separate `leaf-debug-untested` artifact is deliberately not a verification claim.
+- Check that figures and bibliography references actually compile; a generated PDF alone is not sufficient evidence of resolved references.
+- Export a revised project and reimport it. Verify exact source bytes, Unicode text, and figure bytes, and confirm the ZIP opens in Overleaf.
+- Reject non-UTF-8 source from the editor rather than silently replacing characters. Files exceeding the 4 MB per-source editing limit must remain intact.
+- Confirm a failed compilation does not replace the prior readable PDF and that source edits are visibly marked as newer than the preview.
+- Confirm revision recovery does not leak history into exported ZIPs.
+- On a phone, record cold and warm compilation times, peak memory if available, page scrolling/zoom behavior, keyboard behavior and restart recovery. Test with a non-confidential manuscript.
+
+The verified artifact is an emulator-tested debug APK, not a signed production release. The release gate does not imply physical-device compatibility, complete TeX package support, security certification or license compliance.
