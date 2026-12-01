@@ -41,9 +41,6 @@ public class MainActivity extends Activity {
  void compile(){
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
-  if(!getPreferences(0).getBoolean("mirrorConsent",false)){
-   new AlertDialog.Builder(this).setTitle("Compile on this phone").setMessage("The local compiler may request missing TeX packages from texlive.swiftlatex.com. Package requests may reveal filenames, but Leaf does not intentionally upload manuscript contents. Continue?").setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->{getPreferences(0).edit().putBoolean("mirrorConsent",true).apply();compile();}).show();return;
-  }
   try{
    editor.setEnabled(false);keys.setEnabled(false);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
