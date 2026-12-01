@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
   if(compiler!=null||importingPack)return;
   RuntimePacks store=new RuntimePacks(getFilesDir());
   new AlertDialog.Builder(this).setTitle("Offline runtime packs")
-   .setMessage(store.status()+"\n\nImport runtime.zip and fonts.zip from the matching Leaf build. Both are required before activation. If provided by this build, fonts-extra.zip adds extended fonts. The bundled compiler remains available in full builds.")
+   .setMessage(store.status()+"\n\nImport runtime.zip and fonts.zip from the matching Leaf build. Both are required before activation. If provided by this build, fonts-extra.zip or individual resource archives add extended fonts. The bundled compiler remains available in full builds.")
    .setPositiveButton("Import pack",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,5);})
    .setNeutralButton(store.enabled()?"Use bundled":"Use packs",(d,w)->{
     try{store.setEnabled(!store.enabled());status.setText(store.enabled()?"Installed runtime enabled":"Bundled runtime enabled");markPdfStale();}catch(Exception e){error(e);}
@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
   String names=String.join(", ",resources.subList(0,Math.min(5,resources.size())));
   new AlertDialog.Builder(this).setTitle("Additional runtime resources requested")
    .setMessage("TeX requested resources in "+pack+".zip:\n"+names+(resources.size()>5?" …":"")+
-      "\n\nImport the matching pack and Leaf will retry this project. This may not resolve other compilation errors.")
+      "\n\nImport the matching pack or an individual resource archive, and Leaf will retry this project. This may not resolve other compilation errors.")
    .setPositiveButton("Import and retry",(d,w)->{
     requestedPack=pack;retryProject=project;retryMain=main;
     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,6);

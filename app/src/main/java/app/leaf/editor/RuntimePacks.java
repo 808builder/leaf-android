@@ -63,7 +63,7 @@ final class RuntimePacks {
  boolean installed(String owner){return ownerName(owner)&&new File(root,owner+"/index.json").isFile();}
  boolean ready(){return installed("runtime")&&installed("fonts");}
  boolean enabled(){return ready()&&new File(root,"active").isFile();}
- String status(){return "Runtime pack: "+(installed("runtime")?"installed":"missing")+"\nFont pack: "+(installed("fonts")?"installed":"missing")+"\nExtended fonts: "+(installed("fonts-extra")?"installed":"not installed")+"\nCompiler: "+(enabled()?"installed packs":"bundled runtime");}
+ String status(){return "Runtime pack: "+(installed("runtime")?"installed":"missing")+"\nFont pack: "+(installed("fonts")?"installed":"missing")+"\nExtended fonts: "+(installed("fonts-extra")?"installed":"not installed")+"\nIndividual optional resources: "+subsetBlobs().size()+"\nCompiler: "+(enabled()?"installed packs":"bundled runtime");}
  void setEnabled(boolean enabled)throws IOException{
   synchronized(LOCK){
    File marker=new File(root,"active");
@@ -85,9 +85,10 @@ final class RuntimePacks {
     }
     try(ZipFile z=new ZipFile(archive)){
      require(z.size()<=ENTRY_LIMIT,"Too many archive entries");
+     JSONObject manifest=new JSONObject(new String(entry(z,"manifest.json"),StandardCharsets.UTF_8));
+     if("resource-subset".equals(manifest.optString("kind")))return installSubset(z,manifest,requestedOwner,staging);
      byte[] index=entry(z,"index.json");
      Map<String,Resource> aliases=catalog(index,trusted);
-     JSONObject manifest=new JSONObject(new String(entry(z,"manifest.json"),StandardCharsets.UTF_8));
      String owner=manifest.getString("pack");
      require(manifest.getInt("schema")==1&&ownerName(owner)&&trusted.equals(manifest.getString("catalog_sha256")),"Incompatible pack manifest");
      require(requestedOwner==null||requestedOwner.equals(owner),"Select "+requestedOwner+".zip, not "+owner+".zip");
@@ -138,22 +139,92 @@ final class RuntimePacks {
    }finally{remove(staging);}
   }
  }
+ // A subset can install only bytes already authorized by the immutable
+ // catalog. It cannot change a resource alias, a font map, or the format.
+ private String installSubset(ZipFile z,JSONObject manifest,String requestedOwner,File staging)throws Exception{
+  require(ready(),"Install both default packs before individual resources");
+  require(manifest.getInt("schema")==1&&"fonts-extra".equals(manifest.getString("pack"))&&trusted.equals(manifest.getString("catalog_sha256")),"Incompatible resource package");
+  require(requestedOwner==null||"fonts-extra".equals(requestedOwner),"Wrong package type");
+  String label=manifest.getString("package");
+  require(label.matches("[a-z0-9-]{1,120}"),"Invalid package name");
+  byte[] index=small(new FileInputStream(new File(root,"runtime/index.json")),METADATA_LIMIT);
+  Map<String,Resource> aliases=catalog(index,trusted);
+  Map<String,Long> allowed=new HashMap<>();
+  for(Resource r:aliases.values())if("fonts-extra".equals(r.owner))allowed.put(r.digest,r.size);
+  JSONObject declared=manifest.getJSONObject("blobs");
+  require(declared.length()>0&&declared.length()<=allowed.size(),"Invalid resource package size");
+  TreeMap<String,Long> expected=new TreeMap<>();
+  Iterator<String> keys=declared.keys();long total=0;
+  while(keys.hasNext()){
+   String digest=keys.next();long size=declared.getLong(digest);
+   require(allowed.containsKey(digest)&&allowed.get(digest)==size,"Resource not authorized by catalog");
+   total+=size;require(total<=TOTAL_LIMIT,"Resource package exceeds size limit");
+   expected.put(digest,size);
+  }
+  Set<String> seen=new HashSet<>();Enumeration<? extends ZipEntry> es=z.entries();
+  while(es.hasMoreElements()){
+   ZipEntry e=es.nextElement();String name=e.getName();
+   require(seen.add(name)&&!e.isDirectory(),"Duplicate or directory archive entry");
+   require(name.equals("manifest.json")||(name.startsWith("blobs/")&&expected.containsKey(name.substring(6)))||
+     name.matches("notices/[A-Za-z0-9_.+-]{1,180}copyright\\.txt"),"Unexpected resource package entry: "+name);
+  }
+  // All selected blobs are validated before publishing the immutable package directory.
+  // Its identity is the sorted set of authorized content digests, not a supplied label.
+  String id=hash(String.join("\n",expected.keySet()).getBytes(StandardCharsets.UTF_8));
+  File subsets=new File(root,"subsets");mkdir(subsets);
+  File dest=new File(subsets,id);
+  if(dest.isDirectory())return label+" already installed";
+  File unpack=new File(staging,"subset"),blobs=new File(unpack,"blobs");mkdir(blobs);
+  byte[] buf=new byte[65536];
+  for(Map.Entry<String,Long> row:expected.entrySet()){
+   String digest=row.getKey();long size=row.getValue();ZipEntry e=z.getEntry("blobs/"+digest);
+   require(e!=null&&e.getSize()==size,"Missing or wrong-sized resource blob");
+   MessageDigest md=sha();long count=0;
+   try(InputStream in=z.getInputStream(e);OutputStream out=new BufferedOutputStream(new FileOutputStream(new File(blobs,digest)))){
+    int n;while((n=in.read(buf))!=-1){count+=n;require(count<=size,"Oversized resource blob");md.update(buf,0,n);out.write(buf,0,n);}
+   }
+   require(count==size&&digest.equals(hex(md.digest())),"Resource checksum mismatch");
+  }
+  File notices=new File(unpack,"notices");mkdir(notices);long noticeBytes=0;
+  for(String name:seen)if(name.startsWith("notices/")){
+   byte[] data=small(z.getInputStream(z.getEntry(name)),1024*1024);
+   noticeBytes+=data.length;require(noticeBytes<=16*MIB,"Too much license metadata");
+   Files.write(new File(notices,name.substring(8)).toPath(),data);
+  }
+  // Limit aggregate installed subset storage and duplicate-content abuse.
+  // No overlapping blobs may be published in two subset directories.
+  Map<String,File> existing=subsetBlobs();
+  for(String digest:expected.keySet())require(!existing.containsKey(digest),"Package overlaps an installed resource package; use the full extension instead");
+  Files.write(new File(unpack,"manifest.json").toPath(),entry(z,"manifest.json"));
+  Files.move(unpack.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
+  return label+" resource package installed";
+ }
+ private Map<String,File> subsetBlobs(){
+  Map<String,File> result=new HashMap<>();
+  File[] dirs=new File(root,"subsets").listFiles(File::isDirectory);
+  if(dirs!=null)for(File dir:dirs){
+   if(!digestName(dir.getName()))continue;
+   File[] files=new File(dir,"blobs").listFiles(File::isFile);
+   if(files!=null)for(File f:files)if(digestName(f.getName()))result.put(f.getName(),f);
+  }
+  return result;
+ }
  Snapshot snapshot()throws Exception{
   synchronized(LOCK){
    if(!enabled())return null;
    byte[] bytes=small(new FileInputStream(new File(root,"runtime/index.json")),METADATA_LIMIT);
    require(hash(small(new FileInputStream(new File(root,"fonts/index.json")),METADATA_LIMIT)).equals(trusted),"Font catalog mismatch");
-   return new Snapshot(root,catalog(bytes,trusted),installed("fonts-extra"));
+   return new Snapshot(root,catalog(bytes,trusted),installed("fonts-extra"),subsetBlobs());
   }
  }
  static final class Snapshot{
-  final File root;final Map<String,Resource> aliases;final boolean extraFonts;
-  Snapshot(File root,Map<String,Resource> aliases,boolean extraFonts){this.root=root;this.aliases=aliases;this.extraFonts=extraFonts;}
-  String missingPack(String name){Resource r=aliases.get(name);return r!=null&&"fonts-extra".equals(r.owner)&&!extraFonts?r.owner:null;}
+  final File root;final Map<String,Resource> aliases;final boolean extraFonts;final Map<String,File> subsets;
+  Snapshot(File root,Map<String,Resource> aliases,boolean extraFonts,Map<String,File> subsets){this.root=root;this.aliases=aliases;this.extraFonts=extraFonts;this.subsets=Collections.unmodifiableMap(new HashMap<>(subsets));}
+  String missingPack(String name){Resource r=aliases.get(name);return r!=null&&"fonts-extra".equals(r.owner)&&!extraFonts&&!subsets.containsKey(r.digest)?r.owner:null;}
   InputStream open(String name)throws IOException{
    Resource r=aliases.get(name);if(r==null||missingPack(name)!=null)throw new FileNotFoundException(name);
-   File f=new File(root,r.owner+"/blobs/"+r.digest);
-   if(!f.isFile()||f.length()!=r.size)throw new FileNotFoundException("Missing installed runtime resource: "+name);
+   File f="fonts-extra".equals(r.owner)&&!extraFonts?subsets.get(r.digest):new File(root,r.owner+"/blobs/"+r.digest);
+   if(f==null||!f.isFile()||f.length()!=r.size)throw new FileNotFoundException("Missing installed runtime resource: "+name);
    return new FileInputStream(f);
   }
  }
