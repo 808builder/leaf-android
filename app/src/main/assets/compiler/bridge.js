@@ -81,13 +81,14 @@
    completedPass=pass+1;
    if(result.result!=='ok'||!result.pdf)break;
   }
-  const failed=result.result!=='ok'||!result.pdf;
-  const header='Leaf compiler: '+(failed?'FAILED':'SUCCESS')+' | pass '+completedPass+'/3 | engine status '+String(result.status)+'\nMain: '+job.main+'\nEPS conversions: '+conversionNotes.length+'\n';
-  const notes=conversionNotes.join('\n').slice(-20000);
   const output=String(result.log||'');
   const diskLog=String(result.leafFileLog||'');
+  const needsBiber=/Please\s+\(re\)run\s+Biber|Please\s+run\s+Biber/i.test(output+'\n'+diskLog);
+  const failed=result.result!=='ok'||!result.pdf||needsBiber;
+  const header='Leaf compiler: '+(failed?'FAILED':'SUCCESS')+' | pass '+completedPass+'/3 | engine status '+String(result.status)+'\nMain: '+job.main+'\nEPS conversions: '+conversionNotes.length+'\n';
+  const notes=conversionNotes.join('\n').slice(-20000);
   const outputTail=output.length>80000?'[Earlier compiler output omitted]\n'+output.slice(-80000):output;
-  const log=header+(notes?notes+'\n\n':'')+outputTail+(diskLog?'\n\n--- TeX .log file (tail) ---\n'+diskLog.slice(-40000):'');
+  const log=header+(needsBiber?'This document requires Biber. Leaf currently supports BibTeX only; the bibliography is not complete. Use a matching pre-generated Biber .bbl if available, or a compatible BibTeX backend if your style permits. The previous PDF is retained.\n\n':'')+(notes?notes+'\n\n':'')+outputTail+(diskLog?'\n\n--- TeX .log file (tail) ---\n'+diskLog.slice(-40000):'');
   if(failed){LeafCompiler.finish(false,log);return;}
   const pdf=new Uint8Array(result.pdf);
   if(pdf.length>64*1024*1024)throw new Error('PDF exceeds 64 MB');

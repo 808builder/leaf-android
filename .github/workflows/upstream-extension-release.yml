@@ -57,7 +57,7 @@ jobs:
           python3 experiments/upstream-repository/test_runtime_paths.py
           metadata=$(find /tmp/leaf-metadata -name upstream-index.json -print -quit)
           test -n "$metadata"
-          python3 experiments/upstream-repository/extend.py /tmp/leaf-packs /tmp/leaf-repository "$metadata" /tmp/leaf-extended epsf.sty
+          python3 experiments/upstream-repository/extend.py /tmp/leaf-packs /tmp/leaf-repository "$metadata" /tmp/leaf-extended epsf.sty biblatex.sty
       - uses: actions/upload-artifact@v4
         with:
           name: extended-runtime-report
@@ -90,7 +90,7 @@ jobs:
           import hashlib
           store.write_text(code.replace(old, hashlib.sha256(Path('/tmp/leaf-extended/index.json').read_bytes()).hexdigest()))
           gradle = Path('app/build.gradle')
-          gradle.write_text(gradle.read_text().replace("applicationId 'app.leaf.editor'", "applicationId 'app.leaf.editor.offline'").replace("versionName '0.2-alpha'", "versionName '0.3.1-offline-alpha'"))
+          gradle.write_text(gradle.read_text().replace("applicationId 'app.leaf.editor'", "applicationId 'app.leaf.editor.offline'").replace("versionName '0.2-alpha'", "versionName '0.3.2-offline-alpha'"))
           manifest = Path('app/src/main/AndroidManifest.xml')
           manifest.write_text(manifest.read_text().replace('android:label="Leaf"', 'android:label="Leaf Offline"').replace('android:name=".MainActivity"', 'android:name="app.leaf.editor.MainActivity"'))
           PY

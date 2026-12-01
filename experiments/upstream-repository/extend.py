@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Extend a frozen Leaf catalog with self-contained, map-free TeX Live packages.
-Fail closed on ambiguous ownership, incompatible resource aliases, dependencies
+"""Extend a frozen Leaf catalog with map-free TeX Live packages and declared dependencies.
+Fail closed on ambiguous ownership, incompatible resource aliases, unsupported dependencies
 or install actions. No scripts run; old resource bytes are never overwritten.
 """
 import hashlib,json,pathlib,re,sys,tarfile,io,urllib.request,zipfile,collections
@@ -19,17 +19,44 @@ assert repository["catalog_sha256"]==old_hash
 db=json.loads(metadata.read_text())
 assert db["database_sha512"]=="783f4f12bac5483da09a07f554f0dd73c06145233b447d1425b370a5efcc1f0c6f11c61a97ffe4d1864e3f2d49ab8c622806f11e953f1294f2a368959956cec0"
 new_packages={}; new_blobs={}; report=[]
+# A dependency that is fully represented in the existing pdfTeX runtime can
+# be reused. Its version is not silently replaced with the upstream version;
+# actual compiler regression tests validate this mixed-version candidate.
+# Lua helpers do not execute in this pdfTeX-only runtime.
+def relevant(record):
+    paths={relative(p) for p in record["runfiles"]}
+    assert None not in paths,("Unsupported runtime path",record["name"])
+    return {p for p in paths if not p.endswith(".lua")}
+visiting=set();visited=set();order=[];reused=[]
+def visit(pkg):
+    assert pkg in db["packages"],("Unresolved dependency",pkg)
+    if pkg in visited:return
+    assert pkg not in visiting,("Dependency cycle",pkg)
+    visiting.add(pkg)
+    record=db["packages"][pkg]
+    assert record["category"]=="Package" and not record["execute"],("Unsupported install actions",pkg)
+    for dep in sorted(record["depends"]):visit(dep)
+    declared=relevant(record)
+    assert declared,("No pdfTeX runtime files",pkg)
+    if all(pathlib.PurePosixPath(p).name in files for p in declared):
+        reused.append({"package":pkg,"reason":"All pdfTeX runtime aliases already cataloged"})
+    else:order.append(pkg)
+    visiting.remove(pkg);visited.add(pkg)
 for name in requested:
     assert re.fullmatch(r"[A-Za-z0-9_.+-]{1,200}",name)
     if name in files:continue
     owners=db["filename_owners"].get(name,[])
     assert len(owners)==1,("Unresolved or ambiguous ownership",name,owners)
-    pkg=owners[0];record=db["packages"][pkg]
+    visit(owners[0])
+assert len(order)<=30,("Dependency closure too large",order)
+for pkg in order:
+    record=db["packages"][pkg]
+    name=next((n for n in requested if pkg in db["filename_owners"].get(n,[])),pkg)
     assert re.fullmatch(r"[a-z0-9-]{1,120}",pkg)
     assert pkg not in repository["packages"],("Already indexed",pkg)
-    assert not record["depends"] and not record["execute"],("Needs dependency/map resolver",pkg)
+    assert not record["execute"],("Needs map resolver",pkg)
     assert record["category"]=="Package"
-    declared={relative(p) for p in record["runfiles"]}
+    declared=relevant(record)
     assert declared and None not in declared and all(p.startswith(("tex/","bibtex/")) for p in declared),("Not a pure TeX/BibTeX package",pkg)
     assert int(record["containersize"])<=5*1024*1024
     assert re.fullmatch(r"[a-f0-9]{128}",record["containerchecksum"])
@@ -70,11 +97,11 @@ for name in requested:
                 new_blobs[digest]=raw;assigned[digest]=len(raw)
                 repository["resources"][alias]=pkg
             added.append(alias)
-    assert seen==declared and name in files,("Incomplete package",pkg,declared-seen,archive_paths[:30])
+    assert seen==declared,("Incomplete package",pkg,declared-seen,archive_paths[:30])
     if assigned:new_packages[pkg]=assigned
     report.append({"package":pkg,"requested":name,"revision":record["revision"],"sha512":record["containerchecksum"],"added":added,"archive_paths":archive_paths})
 assert all(n in files for n in requested)
-catalog["release"]="2021-overlay-extensions-v1"
+catalog["release"]="2021-overlay-extensions-v2"
 index=json.dumps(catalog,sort_keys=True,separators=(",",":")).encode()
 trusted=hashlib.sha256(index).hexdigest()
 (out/"index.json").write_bytes(index)
@@ -122,5 +149,5 @@ for pkg,row in repository["packages"].items():
 assert seen_blobs==set(expected)
 assert set(repository["resources"])=={n for n,r in files.items() if r["pack"]=="fonts-extra"}
 (out/"repository.json").write_text(json.dumps(repository,sort_keys=True,indent=2))
-(out/"extension-report.json").write_text(json.dumps({"catalog_sha256":trusted,"packages":report},indent=2))
+(out/"extension-report.json").write_text(json.dumps({"catalog_sha256":trusted,"packages":report,"reused_dependencies":reused,"resolution_order":order},indent=2))
 print((out/"extension-report.json").read_text())

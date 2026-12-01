@@ -50,6 +50,36 @@ public class UpstreamExtensionAndroidTest {
    scenario.onActivity(a->{a.showEditor();a.compileButton.performClick();});
    awaitSuccess(scenario,pdf.get(),220);
    scenario.onActivity(a->assertEquals(0,a.automaticRecoveries));
+   // Real biblatex bibliography: do not count merely loading the .sty as support.
+   Files.write(new File(source.get().getParentFile(),"leafrefs.bib").toPath(),
+    "@article{leafref,author={Author, Alice},title={Bibliography Regression},journal={Journal of Testing},year={2020}}".getBytes(StandardCharsets.UTF_8));
+   String bibtex="\\documentclass{article}\\usepackage[backend=bibtex,style=numeric]{biblatex}\\addbibresource{leafrefs.bib}\\begin{document}A citation \\cite{leafref}.\\printbibliography\\end{document}";
+   scenario.onActivity(a->{a.showEditor();a.editor.setText(bibtex);a.compileButton.performClick();});
+   awaitSuccess(scenario,pdf.get(),420);
+   assertNull(store.snapshot().missingPack("biblatex.sty"));
+   assertEquals(bibtex,new String(Files.readAllBytes(source.get().toPath()),StandardCharsets.UTF_8));
+   scenario.onActivity(a->{
+    String log=a.compileLog;
+    assertFalse(log,log.matches("(?is).*Citation\\s+[^\\n]*undefined.*"));
+    assertFalse(log,log.contains("There were undefined references"));
+    assertFalse(log,log.contains("Empty bibliography"));
+    assertFalse(log,log.contains("Please (re)run BibTeX"));
+   });
+   byte[] previous=Files.readAllBytes(pdf.get().toPath());
+   // Default biblatex backend is Biber. A missing processor must not be reported
+   // as a successful complete PDF, and must retain the last good output.
+   String biber=bibtex.replace("backend=bibtex,","");
+   scenario.onActivity(a->{a.showEditor();a.editor.setText(biber);a.compileButton.performClick();});
+   long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(240);
+   AtomicReference<String> failure=new AtomicReference<>();
+   while(System.nanoTime()<until){
+    scenario.onActivity(a->{if(a.compiler==null&&a.compileLog.contains("This document requires Biber"))failure.set(a.compileLog);});
+    if(failure.get()!=null)break;
+    Thread.sleep(500);
+   }
+   assertNotNull("Missing explicit unsupported-Biber diagnostic",failure.get());
+   assertArrayEquals(previous,Files.readAllBytes(pdf.get().toPath()));
+
   }
  }
  static void awaitSuccess(ActivityScenario<MainActivity> scenario,File pdf,int seconds)throws Exception{
