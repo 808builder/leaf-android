@@ -33,9 +33,9 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/leaf" ubuntu:22.04 bash -ec '
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-science texlive-fonts-recommended cm-super python3
+            DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-science texlive-fonts-recommended texlive-lang-french texlive-lang-german cm-super python3
             updmap-sys --nohash
-            python3 /leaf/tools/bundle-texlive.py
+            LEAF_RUNTIME_GRAPHICS=1 python3 /leaf/tools/bundle-texlive.py
           '
           sudo chown -R "$(id -u):$(id -g)" app/src/main/assets/compiler
       - name: Retrieve pinned unchanged SIAM class for private testing only
@@ -48,9 +48,23 @@ jobs:
           node experiments/modern-format/probe.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-siam/siamart250211.cls /tmp/leaf-probe
       - name: Measure runtime size and audit font resources
         run: python3 experiments/modern-format/runtime-audit.py app/src/main/assets/compiler/texlive /tmp/leaf-probe
+      - name: Generate content-addressed offline runtime packs
+        run: |
+          python3 experiments/modern-format/runtime-packs.py app/src/main/assets/compiler/texlive /tmp/leaf-probe/swiftlatexpdftex.fmt /tmp/leaf-packs
+          cp /tmp/leaf-packs/pack-summary.json /tmp/leaf-probe/
       - name: Compile general-purpose compatibility matrix
         run: |
-          node experiments/modern-format/compatibility.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-probe/swiftlatexpdftex.fmt /tmp/leaf-probe/matrix
+          LEAF_PACK_INDEX=/tmp/leaf-packs/index.json node experiments/modern-format/compatibility.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-probe/swiftlatexpdftex.fmt /tmp/leaf-probe/matrix
+      - name: Publish experimental runtime pack archives
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-runtime-packs
+          path: |
+            /tmp/leaf-packs/*.zip
+            /tmp/leaf-packs/index.json
+            /tmp/leaf-packs/pack-summary.json
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:

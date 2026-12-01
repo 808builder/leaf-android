@@ -1,0 +1,7 @@
+# Runtime pack prototype
+
+This experiment leaves the physical-phone baseline APK unchanged. The runtime build retains package-provided PDF/PNG/JPEG graphics and includes French/German language packages for a broad test. It creates a versioned catalog of original aliases, source paths, content hashes, and pack ownership. Each distinct resource is stored once as a SHA-256-addressed blob; the runtime and font archives contain matching catalog and manifest metadata. All retained aliases are byte-compared with originals and all ZIP blobs are hash-verified. Unused engine format dumps are removed, not arbitrary packages. The actual WASM matrix resolves resources through the blob catalog rather than the flattened source directory.
+
+These archives are an experiment, not a published Android installer or a secure distribution protocol. The full runtime pack still includes extended packages; the font pack contains all font binaries, not a minimal font subset. The current protocol remains basename-oriented; fully correct kpathsea format/path precedence and dependency metadata remain separate work. Install-time signature verification, quotas, atomic activation, per-project runtime selection and licensing review are required before distribution. Archive size is measured, not predicted.
+
+The physical phone successfully compiled the real SIAM manuscript using the font-fixed candidate from commit 1cc70c2f163760550f0b65e339787020821b0cf7 (artifact 15449748603); retain this baseline for regression comparisons.

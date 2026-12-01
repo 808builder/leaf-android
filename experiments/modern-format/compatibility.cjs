@@ -8,6 +8,21 @@ const [enginePath, runtimePath, siamPath, outPath] = process.argv.slice(2).map(p
 if (!enginePath || !runtimePath || !outPath) throw new Error('Missing experiment paths');
 const suffixes = {3:['.tfm'],4:['.afm'],6:['.bib'],7:['.bst'],10:['.fmt'],11:['.map'],26:['.tex','.sty','.cls'],32:['.pfb','.pfa'],33:['.vf'],36:['.ttf'],44:['.enc'],47:['.otf']};
 const missing = new Set();
+const hits = new Set();
+const packIndex = process.env.LEAF_PACK_INDEX ? JSON.parse(fs.readFileSync(process.env.LEAF_PACK_INDEX,'utf8')) : null;
+function resource(candidate) {
+ if(packIndex){
+  const entry=packIndex.files[candidate];
+  if(!entry)return null;
+  const file=path.join(path.dirname(process.env.LEAF_PACK_INDEX), 'blobs', entry.sha256);
+  if(!fs.existsSync(file))return null;
+  const bytes=fs.readFileSync(file);
+  if(bytes.length!==entry.size)throw new Error('Wrong resource size: '+candidate);
+  return bytes;
+ }
+ const file=path.join(runtimePath,candidate);
+ return fs.existsSync(file)&&fs.statSync(file).isFile()?fs.readFileSync(file):null;
+}
 const formatOnly = process.env.LEAF_FORMAT_ONLY === '1';
 class LocalXHR {
  open(method, url) {this.url = url; this.method = method;}
@@ -19,9 +34,9 @@ class LocalXHR {
   if (!/^[A-Za-z0-9_.+ -]{1,200}$/.test(name) || name === '.' || name === '..') return;
   const candidates = [name, ...(suffixes[match[1]] || []).filter(s=>!name.endsWith(s)).map(s=>name+s)];
   for (const candidate of candidates) {
-   const file = path.join(runtimePath, candidate);
-   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
-   const bytes = fs.readFileSync(file);
+   const bytes = resource(candidate);
+   if (!bytes) continue;
+   hits.add(candidate);
    this.response = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
    this.fileid = candidate; this.status = 200; return;
   }
@@ -83,16 +98,16 @@ const cases = [
  await write('leafrefs.bib',Buffer.from('@article{leaf,author={Author, A.},title={Example},journal={Journal},year={2020}}'));
  const report=[];
  for(const [name,source] of cases){
-  missing.clear();
+  missing.clear();hits.clear();
   try{
    await write(name+'.tex',Buffer.from(source));
    const result=await compile(name+'.tex');
    assert.ok(!/There were undefined references|There were undefined citations|Undefined control sequence/.test(result.log));
    if(name==='text-fonts')assert.ok(result.log.replace(/\r?\n/g,'').includes('sfrm1000.pfb'),'Scalable TS1 font not embedded');
-   report.push({name,status:'pass',pdfBytes:result.pdf.byteLength,unresolvedLookups:[...missing].sort()});
+   report.push({name,status:'pass',pdfBytes:result.pdf.byteLength,resources:[...hits].sort(),unresolvedLookups:[...missing].sort()});
    console.log('PASS: '+name);
   }catch(e){
-   report.push({name,status:'fail',error:String(e).slice(-4000),unresolvedLookups:[...missing].sort()});
+   report.push({name,status:'fail',error:String(e).slice(-4000),resources:[...hits].sort(),unresolvedLookups:[...missing].sort()});
    console.error('FAIL: '+name+' '+String(e).slice(-1500));
   }
  }

@@ -8,6 +8,7 @@ import shutil
 import re
 import json
 import subprocess
+import os
 
 root = pathlib.Path("/leaf/app/src/main/assets/compiler")
 dest = root / "texlive"
@@ -28,7 +29,14 @@ for tree in roots:
         if not folder.is_dir():
             continue
         for f in sorted(folder.rglob("*")):
-            if not f.is_file() or f.suffix.lower() in excluded:
+            if not f.is_file():
+                continue
+            # Only the opt-in compatibility experiment changes the known phone runtime.
+            # TeX package resources can include essential images, not only source text.
+            package_graphic = (os.environ.get("LEAF_RUNTIME_GRAPHICS") == "1"
+                               and group == "tex"
+                               and f.suffix.lower() in {".pdf", ".png", ".jpg"})
+            if f.suffix.lower() in excluded and not package_graphic:
                 continue
             name = f.name
             if not re.fullmatch(r"[A-Za-z0-9_.+ -]{1,200}", name) or name in (".", ".."):
