@@ -14,13 +14,14 @@ public class PdfPaneTest {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    scenario.onActivity(a->{
     File file=new File(a.getCacheDir(),"reader-"+UUID.randomUUID()+".pdf");
-    try(PdfDocument doc=new PdfDocument()){
+    PdfDocument doc=new PdfDocument();
+    try{
      for(int i=1;i<=4;i++){
       PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(595,842,i).create());
       page.getCanvas().drawText("Test page "+i,40,60,new Paint());doc.finishPage(page);
      }
      try(FileOutputStream out=new FileOutputStream(file)){doc.writeTo(out);}
-    }catch(IOException e){throw new AssertionError(e);}
+    }catch(IOException e){throw new AssertionError(e);}finally{doc.close();}
     PdfPane pane=new PdfPane(a);
     try{
      pane.measure(android.view.View.MeasureSpec.makeMeasureSpec(500,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(600,android.view.View.MeasureSpec.EXACTLY));

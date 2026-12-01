@@ -53,7 +53,8 @@ jobs:
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/SwiftLaTeX/Texlive-Ondemand/cc2146e220658f5ee0f8643355252ae0995fbc98/swiftlatexpdftex.fmt' -o app/src/main/assets/compiler/texlive/swiftlatexpdftex.fmt
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/SwiftLaTeX/SwiftLaTeX/v20022022/LICENSE' -o app/src/main/assets/compiler/notices/SwiftLaTeX-LICENSE.txt
           du -sh app/src/main/assets/compiler
-      - run: gradle assembleDebug
+      - name: Build app and instrumentation APK before emulator startup
+        run: gradle assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: leaf-debug-untested
