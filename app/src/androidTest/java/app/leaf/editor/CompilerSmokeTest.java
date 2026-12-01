@@ -20,6 +20,10 @@ import java.util.zip.ZipOutputStream;
 
 @RunWith(AndroidJUnit4.class)
 public class CompilerSmokeTest {
+ @org.junit.Before public void prepareOfflineRelease()throws Exception{
+  android.content.Context context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();
+  if(OfflineSetup.available(context))OfflineSetup.prepare(context);
+ }
  @Test public void importCompileEditAndRender() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();

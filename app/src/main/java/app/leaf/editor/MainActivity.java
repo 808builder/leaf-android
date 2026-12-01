@@ -71,10 +71,18 @@ public class MainActivity extends Activity {
  String requestedPack;
  File retryProject,retryMain;
  boolean destroying;
+ int automaticRecoveries;
  void compile(){
+  if(!importingPack&&compiler==null)automaticRecoveries=0;
+  compileAttempt();
+ }
+ void compileAttempt(){
   if(importingPack)return;
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
+  if(OfflineSetup.available(this)&&!new RuntimePacks(getFilesDir()).enabled()){
+   prepareOfflineRuntime();return;
+  }
   try{
    if(source!=null)try{revisions.checkpoint(project.getName(),relative(source),source,true);}catch(IOException e){android.util.Log.w("Leaf","Revision checkpoint unavailable",e);}
    editor.setEnabled(false);keys.setEnabled(false);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
@@ -84,10 +92,44 @@ public class MainActivity extends Activity {
     Map<String,List<String>> missing=compiler==null?Collections.emptyMap():compiler.missingPacks();
     compiler=null;compileLog=log;unlock();
     if(destroying||isFinishing())return;
-    if(pdf!=null){getPreferences(0).edit().putBoolean("stale:"+project.getName(),false).apply();status.setText("Compilation successful");showPdf();}else {status.setText("Compilation failed • view Log. Previous PDF retained.");if(!missing.isEmpty())offerMissingPack(missing);}
+    if(pdf!=null){getPreferences(0).edit().putBoolean("stale:"+project.getName(),false).apply();status.setText("Compilation successful");showPdf();}else {status.setText("Compilation failed • view Log. Previous PDF retained.");if(!missing.isEmpty()&&!recoverOffline(missing))offerMissingPack(missing);}
    });
    compiler.start();
   }catch(Exception e){if(compiler!=null)compiler.cancel();compiler=null;unlock();error(e);}
+ }
+ void prepareOfflineRuntime(){
+  if(importingPack||compiler!=null)return;
+  final File retry=project,retryRoot=main;
+  final android.content.Context app=getApplicationContext();
+  importingPack=true;compileButton.setEnabled(false);editor.setEnabled(false);
+  for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
+  for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
+  status.setText("First-use setup • verifying offline LaTeX resources…");
+  new Thread(()->{
+   String failure=null;
+   try{OfflineSetup.prepare(app);}catch(Exception e){failure=e.getMessage()==null?e.toString():e.getMessage();}
+   final String message=failure;
+   runOnUiThread(()->{
+    if(destroying||isDestroyed())return;
+    importingPack=false;compileButton.setEnabled(true);unlock();
+    if(message==null&&retry.equals(project)&&retryRoot.equals(main)){compileAttempt();return;}
+    status.setText(message==null?"Offline compiler ready":"Runtime setup failed");
+    if(message!=null)new AlertDialog.Builder(this).setTitle("Offline setup failed")
+      .setMessage(message+"\n\nCheck available storage and tap Compile to retry. Your project is unchanged.").setPositiveButton("OK",null).show();
+   });
+  },"leaf-offline-setup").start();
+ }
+ boolean recoverOffline(Map<String,List<String>> missing){
+  if(!OfflineSetup.available(this)||automaticRecoveries>=4)return false;
+  try{
+   PackageRepository repo=PackageRepository.load(this);
+   Set<String> names=new TreeSet<>();for(List<String> list:missing.values())names.addAll(list);
+   List<PackageRepository.Package> plan=repo.plan(names);
+   if(plan.isEmpty())return false;
+   automaticRecoveries++;
+   retrievePackages(repo,plan,OfflineSetup.source(getApplicationContext()),project,main);
+   return true;
+  }catch(Exception e){android.util.Log.w("Leaf","Bundled package recovery unavailable",e);return false;}
  }
  void unlock(){editor.setEnabled(true);keys.setEnabled(true);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(true);for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);compileButton.setText("Compile");}
  @Override protected void onDestroy(){destroying=true;editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.dispose();super.onDestroy();}
@@ -218,6 +260,9 @@ public class MainActivity extends Activity {
  void packs(){
   if(compiler!=null||importingPack)return;
   RuntimePacks store=new RuntimePacks(getFilesDir());
+  if(OfflineSetup.available(this)){
+   new AlertDialog.Builder(this).setTitle("Offline compiler").setMessage(store.status()+"\n\nDefault resources are prepared automatically on first compilation. Available optional packages are installed locally when requested. No network connection is required.").setPositiveButton("Close",null).show();return;
+  }
   new AlertDialog.Builder(this).setTitle("Offline runtime packs")
    .setMessage(store.status()+"\n\nImport runtime.zip and fonts.zip from the matching Leaf build. Both are required before activation. If provided by this build, fonts-extra.zip or individual resource archives add extended fonts. The bundled compiler remains available in full builds.")
    .setPositiveButton("Import pack",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,5);})
@@ -239,7 +284,7 @@ public class MainActivity extends Activity {
   try{
    PackageRepository repository=PackageRepository.load(this);
    List<PackageRepository.Package> plan=repository.plan(resources);
-   if(!plan.isEmpty()){
+   if(!plan.isEmpty()&&!OfflineSetup.available(this)){
     dialog.setNeutralButton("Get packages",(d,w)->chooseRepository(repository,plan,project,main));
    }else dialog.setNeutralButton("View log",(d,w)->showLog());
   }catch(Exception unavailable){dialog.setNeutralButton("View log",(d,w)->showLog());}
@@ -271,7 +316,7 @@ public class MainActivity extends Activity {
   importingPack=true;compileButton.setEnabled(false);editor.setEnabled(false);
   for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
   for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
-  status.setText("Downloading and verifying runtime packages…");
+  status.setText(OfflineSetup.available(this)?"Installing offline packages: "+PackageRepository.names(plan):"Downloading and verifying runtime packages…");
   RuntimePacks store=new RuntimePacks(getFilesDir());File cache=getCacheDir();
   new Thread(()->{
    String failure=null;
@@ -280,7 +325,7 @@ public class MainActivity extends Activity {
    runOnUiThread(()->{
     if(isDestroyed()||destroying)return;
     importingPack=false;compileButton.setEnabled(true);unlock();
-    if(result==null&&store.enabled()&&retry.equals(project)&&retryRoot.equals(main)){compile();return;}
+    if(result==null&&store.enabled()&&retry.equals(project)&&retryRoot.equals(main)){compileAttempt();return;}
     status.setText(result==null?"Packages installed":"Package retrieval failed");
     if(result!=null)new AlertDialog.Builder(this).setTitle("Package retrieval failed").setMessage(result).setPositiveButton("OK",null).show();
    });
