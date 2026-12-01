@@ -1,0 +1,106 @@
+package app.leaf.editor;
+import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.*;
+import android.net.Uri;
+import android.util.Base64;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+
+final class LocalCompiler {
+ interface Callback { void done(File pdf,String log); }
+ private static final String HOST="appassets.androidplatform.net";
+ private final Activity activity;
+ private final Handler handler=new Handler(Looper.getMainLooper());
+ private final File project,output,temp;
+ private final Callback callback;
+ private final List<File> files=new ArrayList<>();
+ private final String job;
+ private WebView web;
+ private FileOutputStream stream;
+ private long written;
+ private volatile boolean stopped;
+ private final Runnable timeout=()->complete(false,"Compilation timed out after 180 seconds.");
+
+ LocalCompiler(Activity a,File project,File main,File output,Callback callback)throws Exception {
+  this.activity=a;this.project=project;this.output=output;this.callback=callback;
+  temp=new File(output.getParentFile(),"compile-"+UUID.randomUUID()+".tmp");
+  collect(project);
+  JSONArray array=new JSONArray();
+  long size=0;
+  for(File f:files){
+   size+=f.length();if(size>128L*1024*1024||files.size()>4096)throw new IOException("Project exceeds compiler limit");
+   JSONObject entry=new JSONObject();entry.put("path",relative(f));entry.put("size",f.length());array.put(entry);
+  }
+  JSONObject data=new JSONObject();data.put("files",array);data.put("main",relative(main));job=data.toString();
+ }
+ private String relative(File f){return project.toPath().relativize(f.toPath()).toString();}
+ private void collect(File dir)throws IOException{
+  File[] entries=dir.listFiles();if(entries==null)throw new IOException("Cannot read project directory");
+  for(File f:entries){if(f.isDirectory())collect(f);else if(!f.getName().startsWith(".leaf-save-"))files.add(f);}
+ }
+ void start()throws IOException{
+  stream=new FileOutputStream(temp);
+  web=new WebView(activity);
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+  s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  s.setDomStorageEnabled(false);
+  web.addJavascriptInterface(new Bridge(),"LeafCompiler");
+  web.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
+   @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){
+    Uri u=req.getUrl();
+    if("https".equals(u.getScheme())&&HOST.equals(u.getHost())&&"GET".equals(req.getMethod())){
+     String path=u.getPath();
+     if(path!=null&&path.startsWith("/compiler/")){
+      String file=path.substring("/compiler/".length());
+      if(file.matches("[A-Za-z0-9_.-]+")&&!file.equals(".")&&!file.equals("..")){
+       try{
+        String mime=file.endsWith(".js")?"application/javascript":file.endsWith(".wasm")?"application/wasm":file.endsWith(".html")?"text/html":"application/octet-stream";
+        Map<String,String> headers=new HashMap<>();
+        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self'; connect-src 'self' https://texlive.swiftlatex.com");
+        headers.put("X-Content-Type-Options","nosniff");
+        return new WebResourceResponse(mime,file.endsWith(".js")||file.endsWith(".html")?"UTF-8":null,200,"OK",headers,activity.getAssets().open("compiler/"+file));
+       }catch(IOException ignored){}
+      }
+     }
+    }
+    if("https".equals(u.getScheme())&&"texlive.swiftlatex.com".equals(u.getHost())&&"GET".equals(req.getMethod()))return null;
+    return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+   }
+   @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){complete(false,"Compiler WebView stopped.");return true;}
+  });
+  handler.postDelayed(timeout,180000);
+  web.loadUrl("https://"+HOST+"/compiler/index.html");
+ }
+ final class Bridge {
+  @JavascriptInterface public String job(){return stopped?"{}":job;}
+  @JavascriptInterface public String read(int index,int offset){
+   if(stopped||index<0||index>=files.size()||offset<0)return "";
+   try(RandomAccessFile f=new RandomAccessFile(files.get(index),"r")){
+    if(offset>=f.length())return "";
+    byte[] b=new byte[(int)Math.min(65536,f.length()-offset)];f.seek(offset);f.readFully(b);return Base64.encodeToString(b,Base64.NO_WRAP);
+   }catch(IOException e){return "";}
+  }
+  @JavascriptInterface public synchronized boolean append(String b64){
+   if(stopped||b64.length()>50000)return false;
+   try{byte[] b=Base64.decode(b64,Base64.DEFAULT);if(written+b.length>64L*1024*1024)return false;stream.write(b);written+=b.length;return true;}catch(Exception e){return false;}
+  }
+  @JavascriptInterface public void finish(boolean ok,String log){handler.post(()->complete(ok,log));}
+ }
+ void cancel(){complete(false,"Compilation cancelled.");}
+ private synchronized void complete(boolean ok,String log){
+  if(stopped)return;stopped=true;handler.removeCallbacks(timeout);
+  if(web!=null){web.removeJavascriptInterface("LeafCompiler");web.stopLoading();web.destroy();web=null;}
+  try{
+   if(stream!=null)stream.close();
+   if(ok){
+    try(RandomAccessFile f=new RandomAccessFile(temp,"r")){if(f.length()<5||!f.readLine().startsWith("%PDF-"))throw new IOException("Engine did not return a PDF");}
+    java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+   }
+  }catch(Exception e){ok=false;log=e.toString();}
+  temp.delete();callback.done(ok?output:null,log);
+ }
+}
