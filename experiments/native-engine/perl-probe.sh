@@ -5,11 +5,13 @@ out="$(realpath -m "$1")"
 mkdir -p "$out"/{sources,results,stage}
 cd "$out/sources"
 curl --fail --location --retry 3 --retry-all-errors --max-time 180 https://www.cpan.org/src/5.0/perl-5.36.3.tar.xz -o perl-5.36.3.tar.xz
-curl --fail --location --retry 3 --retry-all-errors --max-time 180 https://www.cpan.org/src/5.0/sha256.txt -o cpan-sha256.txt
-# Require a published matching checksum; do not proceed with an unverifiable source.
-awk '$2=="perl-5.36.3.tar.xz" || $2=="*perl-5.36.3.tar.xz" {print $1 "  perl-5.36.3.tar.xz"}' cpan-sha256.txt > perl.sha256
-test "$(wc -l < perl.sha256)" -eq 1
+curl --fail --location --retry 3 --retry-all-errors --max-time 180 https://www.cpan.org/src/5.0/perl-5.36.3.tar.xz.sha256.txt -o cpan-sha256.txt
+# CPAN publishes one 64-character digest per archive.
+digest="$(tr -d '[:space:]' < cpan-sha256.txt)"
+[[ "$digest" =~ ^[a-fA-F0-9]{64}$ ]]
+printf '%s  perl-5.36.3.tar.xz\n' "$digest" > perl.sha256
 sha256sum -c perl.sha256
+cp perl.sha256 "$out/results/perl-source.sha256"
 curl --fail --location --retry 3 --retry-all-errors --max-time 180 https://github.com/arsv/perl-cross/releases/download/1.5.2/perl-cross-1.5.2.tar.gz -o perl-cross-1.5.2.tar.gz
 echo '584dc54c48dca25e032b676a15bef377c1fed9de318b4fc140292a5dbf326e90  perl-cross-1.5.2.tar.gz' | sha256sum -c
 sha256sum *.tar.* > "$out/results/source-sha256.txt"

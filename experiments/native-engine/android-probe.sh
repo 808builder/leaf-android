@@ -14,7 +14,13 @@ mkdir -p "$1/results"
 "$toolchain/x86_64-linux-android26-clang" --version | tee "$1/results/clang-version.txt"
 rustc --version | tee "$1/results/rust-version.txt"
 rustup target add "$target"
-"$VCPKG_ROOT/vcpkg" install --triplet x64-android 'harfbuzz[core,freetype,graphite2,icu,png]' freetype graphite2 icu libpng fontconfig
+# Validate requested features against the actual pinned port metadata.
+python3 - "$VCPKG_ROOT/ports/harfbuzz/vcpkg.json" <<'PY'
+import json,sys
+features=json.load(open(sys.argv[1]))["features"]
+assert {"freetype","graphite2","icu"} <= features.keys(), features.keys()
+PY
+"$VCPKG_ROOT/vcpkg" install --triplet x64-android 'harfbuzz[core,freetype,graphite2,icu]' freetype graphite2 icu libpng fontconfig
 cargo install tectonic --version '=0.16.9' --locked --target "$target" --features native-tls-vendored --root "$1"
 mkdir -p "$1/results"
 file "$1/bin/tectonic" | tee "$1/results/file.txt"

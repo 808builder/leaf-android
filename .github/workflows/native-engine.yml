@@ -19,7 +19,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends biber poppler-utils fontconfig fonts-dejavu-core
       - name: Compile unchanged fixtures using upstream bundle and Biber, then offline
-        run: bash experiments/native-engine/host-probe.sh /tmp/leaf-native-host
+        run: |
+          bash experiments/native-engine/host-probe.sh /tmp/leaf-native-host
+          python3 experiments/native-engine/biber-inventory.py /tmp/leaf-native-host/results
       - uses: actions/upload-artifact@v4
         if: always()
         with:
