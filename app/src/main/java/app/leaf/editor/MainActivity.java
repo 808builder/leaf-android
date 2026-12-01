@@ -138,9 +138,19 @@ public class MainActivity extends Activity {
   }catch(Exception e){error(e);}
  }
  void showLog(){
-  ScrollView scroll=new ScrollView(this);TextView log=new TextView(this);log.setTextIsSelectable(true);log.setTypeface(Typeface.MONOSPACE);log.setPadding(dp(12),dp(8),dp(12),dp(8));log.setText(compileLog.isEmpty()?"No compilation yet":compileLog);scroll.addView(log);
-  new AlertDialog.Builder(this).setTitle("Compilation log").setView(scroll).setNeutralButton("Error locations",(d,w)->showDiagnostics()).setPositiveButton("Close",null).show();
+  final String contents=compileLog.isEmpty()?"No compilation yet":compileLog;
+  ScrollView scroll=new ScrollView(this);TextView log=new TextView(this);log.setTextIsSelectable(true);log.setTypeface(Typeface.MONOSPACE);log.setPadding(dp(12),dp(8),dp(12),dp(8));log.setText(contents);scroll.addView(log);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Compilation log").setView(scroll).setNeutralButton("Error locations",(d,w)->showDiagnostics()).setNegativeButton("Copy log",null).setPositiveButton("Close",null).create();
+  dialog.show();
+  dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{
+   android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+   clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Leaf compilation log",contents));
+   status.setText("Compilation log copied");
+   Toast.makeText(this,"Full log copied",Toast.LENGTH_SHORT).show();
+  });
+  if(contents.startsWith("Leaf compiler: FAILED"))scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
  }
+
  void showDiagnostics(){
   if(project==null||main==null||compiler!=null)return;
   try{

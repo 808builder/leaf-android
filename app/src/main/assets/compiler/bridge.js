@@ -2,7 +2,7 @@
 (async () => {
  let worker;
  try {
-  worker = new Worker('swiftlatexpdftex.js');
+  worker = new Worker('tex-worker.js');
   const receive = (accept) => new Promise((resolve,reject) => {
    worker.onmessage = e => { if (accept(e.data)) resolve(e.data); };
    worker.onerror = e => reject(new Error(e.message || 'Compiler worker failed'));
@@ -73,15 +73,22 @@
    await sendChecked({cmd:'writefile',url:f.path,src:bytes},[bytes.buffer]);
   }
   worker.postMessage({cmd:'setmainfile',url:job.main});
-  let result;
+  let result, completedPass=0;
   for(let pass=0;pass<3;pass++){
    const pending=receive(d=>d.cmd==='compile');
    worker.postMessage({cmd:'compilelatex'});
    result=await pending;
+   completedPass=pass+1;
    if(result.result!=='ok'||!result.pdf)break;
   }
-  const log=(String(result.log||'')+'\n'+conversionNotes.join('\n')).slice(-120000);
-  if(result.result!=='ok'||!result.pdf)throw new Error(log||'Compilation failed');
+  const failed=result.result!=='ok'||!result.pdf;
+  const header='Leaf compiler: '+(failed?'FAILED':'SUCCESS')+' | pass '+completedPass+'/3 | engine status '+String(result.status)+'\nMain: '+job.main+'\nEPS conversions: '+conversionNotes.length+'\n';
+  const notes=conversionNotes.join('\n').slice(-20000);
+  const output=String(result.log||'');
+  const diskLog=String(result.leafFileLog||'');
+  const outputTail=output.length>80000?'[Earlier compiler output omitted]\n'+output.slice(-80000):output;
+  const log=header+(notes?notes+'\n\n':'')+outputTail+(diskLog?'\n\n--- TeX .log file (tail) ---\n'+diskLog.slice(-40000):'');
+  if(failed){LeafCompiler.finish(false,log);return;}
   const pdf=new Uint8Array(result.pdf);
   if(pdf.length>64*1024*1024)throw new Error('PDF exceeds 64 MB');
   for(let offset=0;offset<pdf.length;offset+=32768){

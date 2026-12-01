@@ -42,7 +42,10 @@ public class CompilerSmokeTest {
    assertFalse("Rendered page did not change after source edit",java.util.Arrays.equals(before,renderHash(pdf)));
    byte[] saved=Files.readAllBytes(pdf.toPath());
    Files.write(main.toPath(),"\\documentclass{article}\n\\begin{document}\n\\nonexistentcommandleaf\n".getBytes(StandardCharsets.UTF_8));
-   assertNull("Invalid source should fail",runCompiler(scenario,project,main,pdf,false));
+   AtomicReference<String> failedLog=new AtomicReference<>();
+   assertNull("Invalid source should fail",runCompiler(scenario,project,main,pdf,false,failedLog));
+   assertTrue(failedLog.get(),failedLog.get().contains("Leaf compiler: FAILED | pass 1/3 | engine status"));
+   assertTrue(failedLog.get(),failedLog.get().contains("Undefined control sequence"));
    assertArrayEquals("Failed compile replaced last good PDF",saved,Files.readAllBytes(pdf.toPath()));
   }
  }
