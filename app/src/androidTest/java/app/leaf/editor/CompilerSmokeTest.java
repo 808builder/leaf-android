@@ -99,6 +99,21 @@ public class CompilerSmokeTest {
    compile(scenario,dir,main,pdf);assertNotNull(renderHash(pdf));
   }
  }
+ @Test public void modernKernelEnvironmentHooks() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"kernel-hook-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   File main=new File(dir,"main.tex"),pdf=new File(dir,"out.pdf");
+   Files.write(main.toPath(),("\\documentclass{article}\n"+
+    "\\usepackage{amsmath,ntheorem,hyperref,cleveref}\n"+
+    "\\newtheorem{lemma}{Lemma}\n"+
+    "\\AddToHook{env/lemma/begin}{\\typeout{LEAF-ENV-HOOK-OK}}\n"+
+    "\\begin{document}\\begin{lemma}A test.\\label{lem:test}\\end{lemma} See \\cref{lem:test}.\\end{document}").getBytes(StandardCharsets.UTF_8));
+   AtomicReference<String> log=new AtomicReference<>();assertNotNull(runCompiler(scenario,dir,main,pdf,true,log));
+   assertTrue("Environment hook did not run: "+log.get(),log.get().contains("LEAF-ENV-HOOK-OK"));
+   assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));

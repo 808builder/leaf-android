@@ -7,6 +7,7 @@ on:
       - '*.gradle'
       - 'gradle.properties'
       - 'tools/**'
+      - 'experiments/modern-format/probe.cjs'
       - '.github/workflows/android.yml'
 concurrency:
   group: leaf-android-${{ github.ref }}
@@ -42,17 +43,29 @@ jobs:
               if not (target/name).is_file():
                   raise SystemExit('Missing engine asset: '+name)
           PY
-      - name: Bundle offline TeX Live runtime
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Bundle offline TeX Live 2021 runtime
         run: |
-          docker run --rm -v "$PWD:/leaf" ubuntu:20.04 bash -ec '
+          docker run --rm -v "$PWD:/leaf" ubuntu:22.04 bash -ec '
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended python3
             python3 /leaf/tools/bundle-texlive.py
           '
           sudo chown -R "$(id -u):$(id -g)" app/src/main/assets/compiler
-          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SwiftLaTeX/Texlive-Ondemand/cc2146e220658f5ee0f8643355252ae0995fbc98/swiftlatexpdftex.fmt' -o app/src/main/assets/compiler/texlive/swiftlatexpdftex.fmt
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/SwiftLaTeX/SwiftLaTeX/v20022022/LICENSE' -o app/src/main/assets/compiler/notices/SwiftLaTeX-LICENSE.txt
           du -sh app/src/main/assets/compiler
+      - name: Generate matching LaTeX format using pinned WASM engine
+        run: |
+          LEAF_FORMAT_ONLY=1 node experiments/modern-format/probe.cjs app/src/main/assets/compiler/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/unused-siam.cls /tmp/leaf-format
+          cp /tmp/leaf-format/swiftlatexpdftex.fmt app/src/main/assets/compiler/texlive/swiftlatexpdftex.fmt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generated-format-diagnostics
+          path: /tmp/leaf-format/
+          if-no-files-found: warn
       - name: Build app and instrumentation APK before emulator startup
         run: gradle assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4

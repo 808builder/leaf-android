@@ -8,6 +8,7 @@ const [enginePath, runtimePath, siamPath, outPath] = process.argv.slice(2).map(p
 if (!enginePath || !runtimePath || !outPath) throw new Error('Missing experiment paths');
 const suffixes = {3:['.tfm'],4:['.afm'],6:['.bib'],7:['.bst'],10:['.fmt'],11:['.map'],26:['.tex','.sty','.cls'],32:['.pfb','.pfa'],33:['.vf'],36:['.ttf'],44:['.enc'],47:['.otf']};
 const missing = new Set();
+const formatOnly = process.env.LEAF_FORMAT_ONLY === '1';
 class LocalXHR {
  open(method, url) {this.url = url; this.method = method;}
  send() {
@@ -74,6 +75,7 @@ async function compile(name,passes=3) {
  const hook=await compile('hook.tex');
  assert.ok(String(hook.log).includes('LEAF-HOOK-OK'),'Hook did not execute');
  console.log('PASS: regenerated kernel supports AddToHook');
+ if(formatOnly)return;
  if(!fs.existsSync(siamPath))throw new Error('Official 2025 SIAM fixture unavailable; hook passed, SIAM not verified');
  const cls=fs.readFileSync(siamPath);await write('siamart250211.cls',cls);
  await write('siam-test.tex',Buffer.from('\\documentclass{siamart250211}\n\\begin{document}\\section{Test}A test equation: $x^2=1$.\\begin{lemma}A lemma.\\end{lemma}\\end{document}\n'));
