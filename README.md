@@ -2,21 +2,17 @@
 
 A phone-first Android LaTeX workspace. Import an existing Overleaf ZIP, edit source, compile, preview and repeat. No account or compilation server required by the offline alpha.
 
-## Development status
+## Verified alpha (0.2)
 
-- The [baseline offline build](https://github.com/808builder/leaf-android/actions/runs/46554071996) passed Android emulator integration tests: multi-file ZIP extraction, real PDF generation, source changes reflected in rendered output, preservation of the previous PDF after failure, and rejection of unsafe archive paths.
-- Newer development builds add a project library, manual root selection, PDF export, wrapped project support, syntax coloring, timed autosave, search, outline, and persistent PDF reading positions. These changes require their own CI and phone verification.
-- This is not a public release. Do not use confidential source documents until security and dependency review are complete.
+The [verified Android build](https://github.com/808builder/leaf-android/actions/runs/46557562121) completed 13 instrumentation tests successfully on an Android 15 emulator. It includes offline PDF compilation, multi-file projects, editor autosave and restoration, revision checkpoints, PDF navigation, project-wide search, figure import and byte-preserving export.
 
-## Try the baseline alpha on a phone
+[Download leaf-alpha-verified (37.5 MB ZIP)](https://github.com/808builder/leaf-android/actions/runs/46557562121/artifacts/15444163255) (private GitHub login required). Extract the debug APK before installing. The verified source commit is `8245b1ebd159f4a257fe201f9c33aa2ac9aa85df`.
 
-1. Sign in to GitHub and download the leaf-debug artifact from the baseline run above. Extract the APK.
-2. On a test Android device, install the debug APK only if you accept the risks of installing an experimental app.
-3. Open Leaf; import a ZIP containing main.tex and its supporting files, or compile the included example.
-4. Edit a sentence or equation, compile again, inspect the PDF, and export the updated source project.
-5. Repeat in airplane mode. Report errors with the compilation log and a non-confidential reproducer.
+Physical phone testing remains outstanding. This is not a public or production release. Test only with non-confidential example projects until security and dependency review are complete.
 
-For a realistic fixture, see [examples/revision-demo](examples/revision-demo) and [acceptance checks](docs/acceptance.md). Do not assume that an APK build proves every feature works.
+## First phone test
+
+Follow the [phone acceptance checklist](docs/phone-test.md). Start with the included example and then the [revision demo](examples/revision-demo). The objective is to verify the real import/edit/compile/preview/export loop on a phone in airplane mode, not to test every TeX package.
 
 ## Build
 
