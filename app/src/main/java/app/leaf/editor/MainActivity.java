@@ -42,11 +42,11 @@ public class MainActivity extends Activity {
   }
  });
  LinearLayout navigation=new LinearLayout(this);root.addView(navigation);
- button(navigation,"Find",()->findText());button(navigation,"Outline",()->outline());button(navigation,"History",()->history());
+ button(navigation,"Find",()->findText());button(navigation,"Search all",()->searchProject());button(navigation,"Outline",()->outline());button(navigation,"History",()->history());
  keys=new LinearLayout(this);root.addView(keys);for(String k:new String[]{"\\","{","}","$","_","^","&"})button(keys,k,()->{int a=Math.max(0,editor.getSelectionStart()),z=Math.max(0,editor.getSelectionEnd());editor.getText().replace(Math.min(a,z),Math.max(a,z),k);});
  pdfPane=new PdfPane(this);root.addView(pdfPane,new LinearLayout.LayoutParams(-1,0,1));pdfPane.setVisibility(View.GONE);
  LinearLayout tools=new LinearLayout(this);root.addView(tools);
- button(tools,"Editor",()->showEditor());button(tools,"PDF",()->showPdf());button(tools,"Compile",()->compile());compileButton=(Button)tools.getChildAt(2);button(tools,"Log",()->new AlertDialog.Builder(this).setTitle("Compilation log").setMessage(compileLog.isEmpty()?"No compilation yet":compileLog).setPositiveButton("Close",null).show());
+ button(tools,"Editor",()->showEditor());button(tools,"PDF",()->showPdf());button(tools,"Compile",()->compile());compileButton=(Button)tools.getChildAt(2);button(tools,"Log",()->showLog());
  status=new TextView(this);root.addView(status);setContentView(root);
  try{String dir=getPreferences(0).getString("project","");project=new File(getFilesDir(),dir);String m=getPreferences(0).getString("main","");main=new File(project,m);if(dir.isEmpty()||!main.isFile())newExample();File last=new File(project,getPreferences(0).getString("last:"+project.getName(),relative(main)));open(last.isFile()?last:main);}catch(Exception e){error(e);}
  status.setText("Local project • tap Compile to typeset");
@@ -97,6 +97,56 @@ public class MainActivity extends Activity {
       catch(IOException e){error(e);}
      }).setNegativeButton("Keep current",null).show();
     }catch(IOException e){error(e);}
+   }).setPositiveButton("Close",null).show();
+  }catch(IOException e){error(e);}
+ }
+ void searchProject(){
+  if(compiler!=null||project==null||!save())return;
+  final EditText query=new EditText(this);query.setSingleLine(true);query.setHint("Search all source files");
+  new AlertDialog.Builder(this).setTitle("Project search").setView(query).setPositiveButton("Search",(d,w)->{
+   String q=query.getText().toString();if(q.isEmpty())return;
+   final File searchedProject=project;
+   status.setText("Searching local files…");
+   new Thread(()->{
+    try{
+     List<SourceNavigation.Hit> hits=SourceNavigation.search(searchedProject,q,true);
+     runOnUiThread(()->{
+      if(isFinishing()||isDestroyed()||!searchedProject.equals(project)||compiler!=null)return;
+      if(hits.isEmpty()){status.setText("No project matches");return;}
+      String[] labels=hits.stream().map(h->relative(h.file)+":"+h.line+"\n"+h.snippet).toArray(String[]::new);
+      status.setText(hits.size()+(hits.size()==SourceNavigation.MAX_MATCHES?"+":"")+" matches");
+      new AlertDialog.Builder(this).setTitle("Project matches").setItems(labels,(dialog,n)->{
+       SourceNavigation.Hit h=hits.get(n);goToSource(h.file,h.line,h.column,q.length());
+      }).setPositiveButton("Close",null).show();
+     });
+    }catch(IOException e){runOnUiThread(()->{if(!isDestroyed())error(e);});}
+   },"leaf-project-search").start();
+  }).setNegativeButton("Cancel",null).show();
+ }
+ void goToSource(File file,int line,int column,int length){
+  if(compiler!=null||!save())return;
+  try{
+   showEditor();if(!file.equals(source))open(file);
+   int offset=SourceNavigation.offset(editor.getText(),line,column);
+   editor.requestFocus();editor.setSelection(offset,Math.min(editor.length(),offset+Math.max(0,length)));
+   status.setText(relative(file)+" • line "+line);
+  }catch(Exception e){error(e);}
+ }
+ void showLog(){
+  ScrollView scroll=new ScrollView(this);TextView log=new TextView(this);log.setTextIsSelectable(true);log.setTypeface(Typeface.MONOSPACE);log.setPadding(dp(12),dp(8),dp(12),dp(8));log.setText(compileLog.isEmpty()?"No compilation yet":compileLog);scroll.addView(log);
+  new AlertDialog.Builder(this).setTitle("Compilation log").setView(scroll).setNeutralButton("Error locations",(d,w)->showDiagnostics()).setPositiveButton("Close",null).show();
+ }
+ void showDiagnostics(){
+  if(project==null||main==null||compiler!=null)return;
+  try{
+   List<SourceNavigation.Diagnostic> errors=SourceNavigation.diagnostics(project,main,compileLog);
+   if(errors.isEmpty()){status.setText("No source line reported in the log");return;}
+   String[] labels=errors.stream().map(e->(e.file==null?"File unspecified":relative(e.file))+":"+e.line+"\n"+e.message).toArray(String[]::new);
+   new AlertDialog.Builder(this).setTitle("Reported error locations").setItems(labels,(d,n)->{
+    SourceNavigation.Diagnostic e=errors.get(n);
+    if(e.file!=null){goToSource(e.file,e.line,0,0);return;}
+    List<File> choices=new ArrayList<>();SourceNavigation.collect(project,choices);choices.sort(Comparator.comparing(File::getPath));
+    new AlertDialog.Builder(this).setTitle("TeX did not identify the file. Choose a source.").setItems(choices.stream().map(this::relative).toArray(String[]::new),(dialog,i)->goToSource(choices.get(i),e.line,0,0)).setNegativeButton("Cancel",null).show();
    }).setPositiveButton("Close",null).show();
   }catch(IOException e){error(e);}
  }
