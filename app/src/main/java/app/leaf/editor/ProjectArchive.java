@@ -22,7 +22,7 @@ public final class ProjectArchive {
     File target=new File(destination,name);
     String canonical=target.getCanonicalPath();
     if(!canonical.startsWith(prefix)||!seen.add(canonical)) throw new IOException("Unsafe or duplicate archive path");
-    if(entry.isDirectory()){if(!target.isDirectory()&&!target.mkdirs())throw new IOException("Cannot create directory");}
+    if(entry.isDirectory()){if(zip.read()!=-1)throw new IOException("ZIP directory contains unexpected data");if(!target.isDirectory()&&!target.mkdirs())throw new IOException("Cannot create directory");}
     else {
      File parent=target.getParentFile();
      if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("Cannot create directory");

@@ -61,6 +61,31 @@ public class CompilerSmokeTest {
    compile(scenario,project,main,pdf);assertNotNull(renderHash(pdf));
   }
  }
+ @Test public void binaryFigureAndResolvedReferencesCompileOffline() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->{
+    base.set(a.getCacheDir());
+    assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,a.checkSelfPermission(android.Manifest.permission.INTERNET));
+   });
+   File dir=new File(base.get(),"figure-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   File project=new File(dir,"project");assertTrue(project.mkdir());
+   File main=new File(project,"main.tex"),pdf=new File(dir,"compiled.pdf");
+   Files.write(main.toPath(),("\\documentclass{article}\n\\usepackage{graphicx,amsmath}\n\\begin{document}\n"+
+    "\\begin{equation}\\label{eq:test}x^2=1\\end{equation}\nEquation~\\eqref{eq:test}; see~\\cite{example}.\n"+
+    "\\includegraphics[width=2cm]{figures/plot.png}\n\\bibliographystyle{plain}\\bibliography{refs}\n\\end{document}").getBytes(StandardCharsets.UTF_8));
+   Files.write(new File(project,"refs.bib").toPath(),"@book{example,author={Example, A.},title={Mathematics},year={2022},publisher={Press}}".getBytes(StandardCharsets.UTF_8));
+   File figures=new File(project,"figures");assertTrue(figures.mkdir());
+   Bitmap image=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);image.eraseColor(android.graphics.Color.BLUE);
+   try(FileOutputStream out=new FileOutputStream(new File(figures,"plot.png"))){assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));}finally{image.recycle();}
+   AtomicReference<String> lastLog=new AtomicReference<>();
+   assertNotNull(runCompiler(scenario,project,main,pdf,true,lastLog));
+   String log=lastLog.get();assertNotNull(log);
+   assertFalse("Undefined citation: "+log,log.matches("(?is).*Citation\\s+[^\\n]*undefined.*"));
+   assertFalse("Undefined reference: "+log,log.matches("(?is).*Reference\\s+[^\\n]*undefined.*"));
+   assertFalse("Unresolved references: "+log,log.contains("There were undefined references"));
+   assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
@@ -78,12 +103,16 @@ public class CompilerSmokeTest {
   assertNotNull(runCompiler(scenario,project,main,pdf,true));
  }
  private static File runCompiler(ActivityScenario<MainActivity> scenario,File project,File main,File pdf,boolean expected)throws Exception{
+  return runCompiler(scenario,project,main,pdf,expected,null);
+ }
+ private static File runCompiler(ActivityScenario<MainActivity> scenario,File project,File main,File pdf,boolean expected,AtomicReference<String> capturedLog)throws Exception{
   CountDownLatch latch=new CountDownLatch(1);AtomicReference<File> output=new AtomicReference<>();AtomicReference<String> log=new AtomicReference<>();AtomicReference<LocalCompiler> engine=new AtomicReference<>();
   scenario.onActivity(a->{try{
    LocalCompiler c=new LocalCompiler(a,project,main,pdf,(file,message)->{output.set(file);log.set(message);latch.countDown();});
    engine.set(c);c.start();
   }catch(Exception e){log.set(e.toString());latch.countDown();}});
   if(!latch.await(195,TimeUnit.SECONDS)){scenario.onActivity(a->{if(engine.get()!=null)engine.get().cancel();});fail("Compiler did not finish");}
+  if(capturedLog!=null)capturedLog.set(log.get());
   if(expected)assertNotNull("Compiler log: "+log.get(),output.get());
   return output.get();
  }

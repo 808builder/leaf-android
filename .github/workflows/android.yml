@@ -56,7 +56,7 @@ jobs:
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: leaf-debug
+          name: leaf-debug-untested
           path: app/build/outputs/apk/debug/*.apk
       - name: Enable KVM for emulator
         run: |
@@ -72,6 +72,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: gradle connectedDebugAndroidTest
+      - name: Publish emulator-verified alpha
+        uses: actions/upload-artifact@v4
+        with:
+          name: leaf-alpha-verified
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Write verification summary
+        run: |
+          echo '### Emulator-verified Leaf alpha' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All Android instrumentation tests passed. Physical-device validation is still required.' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum app/build/outputs/apk/debug/*.apk >> "$GITHUB_STEP_SUMMARY"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
