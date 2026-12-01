@@ -28,7 +28,7 @@ final class RuntimePacks {
  private static boolean aliasName(String s){return s.matches("[A-Za-z0-9_.+ -]{1,200}")&&!s.equals(".")&&!s.equals("..");}
  private static boolean ownerName(String s){return "runtime".equals(s)||"fonts".equals(s);}
  private static MessageDigest sha(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
- private static String hex(byte[] bytes){StringBuilder b=new StringBuilder();for(byte x:bytes)b.append(String.format(Locale.ROOT,"%02x",x&255));return b.toString();}
+ private static String hex(byte[] bytes){char[] alphabet="0123456789abcdef".toCharArray(),out=new char[bytes.length*2];for(int i=0;i<bytes.length;i++){int n=bytes[i]&255;out[2*i]=alphabet[n>>>4];out[2*i+1]=alphabet[n&15];}return new String(out);}
  private static String hash(byte[] data){return hex(sha().digest(data));}
  private static void require(boolean ok,String message)throws IOException{if(!ok)throw new IOException(message);}
  private static void mkdir(File f)throws IOException{require(f.isDirectory()||f.mkdirs(),"Cannot create runtime directory");}
