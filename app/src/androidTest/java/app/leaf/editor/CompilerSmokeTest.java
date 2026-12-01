@@ -152,6 +152,22 @@ public class CompilerSmokeTest {
    assertTrue(log.get(),log.get().contains("figs/Actual.PNG"));
   }
  }
+ @Test public void epsFigureConvertsAutomaticallyWithoutEditingProject() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"eps-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   File main=new File(dir,"main.tex"),pdf=new File(dir,"out.pdf");
+   File figs=new File(dir,"figs");assertTrue(figs.mkdir());
+   byte[] eps=("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 80\n%%EndComments\n1 0 0 setrgbcolor 10 10 80 60 rectfill\nshowpage\n%%EOF\n").getBytes(StandardCharsets.US_ASCII);
+   File fig=new File(figs,"fig12.eps");Files.write(fig.toPath(),eps);
+   Files.write(main.toPath(),"\\documentclass{article}\\usepackage{graphicx}\\graphicspath{{figs/}}\\begin{document}\\includegraphics[width=3cm]{fig12}\\end{document}".getBytes(StandardCharsets.UTF_8));
+   AtomicReference<String> log=new AtomicReference<>();assertNotNull(runCompiler(scenario,dir,main,pdf,true,log));
+   assertTrue(log.get(),log.get().contains("Converted figs/fig12.eps -> figs/fig12-eps-converted-to.pdf"));
+   assertArrayEquals(eps,Files.readAllBytes(fig.toPath()));
+   assertFalse(new File(figs,"fig12-eps-converted-to.pdf").exists());
+   assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));

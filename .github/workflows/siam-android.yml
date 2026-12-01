@@ -75,6 +75,8 @@ jobs:
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/grantbruer/quarto-siam/4e4000db7c28c546ac9752d1502f65fb5b2cced2/_extensions/siam/siamart250211.cls' -o app/src/androidTest/assets/siamart250211.cls
           test "$(git hash-object app/src/androidTest/assets/siamart250211.cls)" = f9f843213234d3e7d0be5f1957b0f38f5fec6ebf
           cp experiments/siam-android/SiamAndroidTest.java app/src/androidTest/java/app/leaf/editor/
+      - name: Bundle pinned Ghostscript EPS converter
+        run: bash tools/bundle-ghostscript.sh
       - name: Build app and instrumentation APK before emulator startup
         run: gradle assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4

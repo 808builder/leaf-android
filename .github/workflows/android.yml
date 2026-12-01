@@ -66,6 +66,8 @@ jobs:
           name: generated-format-diagnostics
           path: /tmp/leaf-format/
           if-no-files-found: warn
+      - name: Bundle pinned Ghostscript EPS converter
+        run: bash tools/bundle-ghostscript.sh
       - name: Build app and instrumentation APK before emulator startup
         run: gradle assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
