@@ -1,0 +1,39 @@
+name: Upstream TeX Live package metadata
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/upstream-repository/**'
+      - '.github/workflows/upstream-repository.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch frozen 2021 TeX Live database and published checksum
+        run: |
+          mkdir -p /tmp/leaf-upstream
+          base=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2021/tlnet-final
+          curl --fail --location --retry 3 --max-time 180 "$base/tlpkg/texlive.tlpdb.xz" -o /tmp/leaf-upstream/texlive.tlpdb.xz
+          curl --fail --location --retry 3 --max-time 60 "$base/tlpkg/texlive.tlpdb.sha512" -o /tmp/leaf-upstream/texlive.tlpdb.sha512
+          xz -dk /tmp/leaf-upstream/texlive.tlpdb.xz
+          cd /tmp/leaf-upstream
+          expected=$(awk '{print $1; exit}' texlive.tlpdb.sha512)
+          actual=$(sha512sum texlive.tlpdb | cut -d' ' -f1)
+          test "$expected" = "$actual"
+      - name: Index upstream runtime files, package ownership and declared dependencies
+        run: python3 experiments/upstream-repository/index.py /tmp/leaf-upstream/texlive.tlpdb /tmp/leaf-upstream/results
+      - name: Fetch package selected by missing filename
+        run: |
+          archive=$(python3 -c 'import json; print(json.load(open("/tmp/leaf-upstream/results/latin-modern-selection.json"))["archive"])')
+          curl --fail --location --retry 3 --max-time 180 "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2021/tlnet-final/archive/$archive" -o /tmp/leaf-upstream/selected.tar.xz
+          python3 experiments/upstream-repository/verify.py /tmp/leaf-upstream/results/latin-modern-selection.json /tmp/leaf-upstream/selected.tar.xz /tmp/leaf-upstream/results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-package-index
+          path: /tmp/leaf-upstream/results/
+          if-no-files-found: warn
