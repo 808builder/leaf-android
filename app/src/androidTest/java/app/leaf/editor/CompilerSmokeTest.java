@@ -86,6 +86,19 @@ public class CompilerSmokeTest {
    assertNotNull(renderHash(pdf));
   }
  }
+ @Test public void theoremPackageFromPhysicalPhoneReport() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"theorem-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   File main=new File(dir,"main.tex"),pdf=new File(dir,"result.pdf");
+   Files.write(main.toPath(),("\\documentclass{article}\n"+
+    "\\usepackage{amsmath}\n\\usepackage{hyperref}\n"+
+    "\\usepackage[amsmath,thmmarks,hyperref]{ntheorem}[1.33]\n"+
+    "\\theorembodyfont{\\itshape}\\newtheorem{theorem}{Theorem}\n"+
+    "\\begin{document}\\begin{theorem}$x^2\\geq0$.\\end{theorem}\\end{document}").getBytes(StandardCharsets.UTF_8));
+   compile(scenario,dir,main,pdf);assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
