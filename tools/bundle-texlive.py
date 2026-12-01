@@ -44,7 +44,7 @@ maps = sorted(pathlib.Path("/var/lib/texmf").rglob("pdftex.map"))
 if maps:
     shutil.copyfile(maps[0], dest / "pdftex.map")
     index["pdftex.map"] = str(maps[0])
-for name in ("article.cls", "cmr10.tfm", "cmr10.pfb", "pdftex.map", "amsmath.sty", "ntheorem.sty", "hyperref.sty"):
+for name in ("article.cls", "cmr10.tfm", "cmr10.pfb", "pdftex.map", "amsmath.sty", "ntheorem.sty", "hyperref.sty", "algorithm.sty", "cleveref.sty", "xr-hyper.sty", "hypcap.sty", "lineno.sty"):
     if not (dest / name).is_file():
         raise SystemExit("Missing required runtime file: " + name)
 licenses = root / "notices"
