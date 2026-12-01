@@ -5,9 +5,9 @@ test -d "$VCPKG_ROOT"
 target=x86_64-linux-android
 toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export TECTONIC_DEP_BACKEND=vcpkg VCPKGRS_TRIPLET=x64-android
-export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$toolchain/x86_64-linux-android26-clang"
-export CC_x86_64_linux_android="$toolchain/x86_64-linux-android26-clang"
-export CXX_x86_64_linux_android="$toolchain/x86_64-linux-android26-clang++"
+export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$toolchain/x86_64-linux-android28-clang"
+export CC_x86_64_linux_android="$toolchain/x86_64-linux-android28-clang"
+export CXX_x86_64_linux_android="$toolchain/x86_64-linux-android28-clang++"
 export AR_x86_64_linux_android="$toolchain/llvm-ar"
 export RANLIB_x86_64_linux_android="$toolchain/llvm-ranlib"
 source "$(dirname "${BASH_SOURCE[0]}")/ndk-tools.sh"
@@ -16,8 +16,21 @@ export CARGO_BUILD_JOBS=2
 export VCPKG_BINARY_SOURCES="clear;files,$HOME/.cache/leaf-vcpkg,readwrite"
 mkdir -p "$HOME/.cache/leaf-vcpkg"
 mkdir -p "$1/results"
-"$toolchain/x86_64-linux-android26-clang" --version | tee "$1/results/clang-version.txt"
+"$toolchain/x86_64-linux-android28-clang" --version | tee "$1/results/clang-version.txt"
 rustc --version | tee "$1/results/rust-version.txt"
+# Android's libc exports iconv from API 28 onward. Confirm the actual
+# linker's API floor before spending time building native dependencies.
+cat > "$1/iconv-probe.c" <<'EOF'
+#include <iconv.h>
+int main(void) {
+    iconv_t cd=iconv_open("UTF-8","UTF-8");
+    if(cd==(iconv_t)-1)return 1;
+    if(iconv(cd,0,0,0,0)==(size_t)-1)return 2;
+    return iconv_close(cd);
+}
+EOF
+"$toolchain/x86_64-linux-android28-clang" "$1/iconv-probe.c" -o "$1/iconv-probe"
+"$toolchain/llvm-readelf" -h -l -d "$1/iconv-probe" > "$1/results/iconv-probe.txt"
 rustup target add "$target"
 # Validate requested features against the actual pinned port metadata.
 python3 - "$VCPKG_ROOT/ports/harfbuzz/vcpkg.json" <<'PY'

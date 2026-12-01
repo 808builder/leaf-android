@@ -20,10 +20,17 @@ def command(*args):
 def owner(path):
     p=pathlib.Path(path)
     assert p.is_absolute() and p.is_file(),("Missing traced file",path)
-    lines=command("dpkg-query","-S",str(p)).splitlines()
-    # Exact pathname match avoids matching diversion diagnostics or patterns.
-    owners={line.rsplit(": ",1)[0] for line in lines if line.endswith(": "+str(p))}
-    assert len(owners)==1,("Ambiguous package ownership",path,lines)
+    # Debian's version-shortened Perl directories are symlinks. Query the
+    # exact recorded path and canonical path, requiring a unique owner.
+    owners=set()
+    for candidate in sorted({str(p),str(p.resolve(strict=True))}):
+        query=subprocess.run(["dpkg-query","-S",candidate],text=True,capture_output=True)
+        if query.returncode==1:continue
+        query.check_returncode()
+        for line in query.stdout.splitlines():
+            if line.endswith(": "+candidate):
+                owners.add(line.rsplit(": ",1)[0])
+    assert len(owners)==1,("Ambiguous or missing package ownership",path,str(p.resolve()),sorted(owners))
     return owners.pop()
 package_cache={}
 def package_info(package):

@@ -23,12 +23,29 @@ toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 bin="$toolchain/bin"
 source "$script_dir/ndk-tools.sh"
 leaf_android_tool_aliases "$bin" x86_64-linux-android "$out/tool-aliases"
+# Android exposes futimes via sys/time.h at API 26+. The previous configure
+# detected the symbol, but doio.c lacked its declaration during target build.
+cat > "$out/futimes-probe.c" <<'EOF'
+#include <sys/time.h>
+int main(void) {return futimes(-1,0);}
+EOF
+"$bin/x86_64-linux-android28-clang" -Werror=implicit-function-declaration "$out/futimes-probe.c" -o "$out/futimes-probe"
+python3 - <<'PY'
+from pathlib import Path
+p=Path("doio.c")
+text=p.read_text()
+anchor='#include "perl.h"'
+assert text.count(anchor)==1
+patch=anchor+'\n#if defined(__ANDROID__)\n#include <sys/time.h>\n#endif\n'
+p.write_text(text.replace(anchor,patch,1))
+PY
+grep -A4 '#include "perl.h"' doio.c > "$out/results/android-header-patch.txt"
 # Use a standalone prefix, with explicit PERL5LIB at execution time.
 # No Termux-specific paths or binaries.
-./configure --target=x86_64-linux-android --with-cc="$bin/x86_64-linux-android26-clang" \
+./configure --target=x86_64-linux-android --with-cc="$bin/x86_64-linux-android28-clang" \
  --with-ranlib="$bin/llvm-ranlib" -Dar="$bin/llvm-ar" -Dosname=android \
  -Dsysroot="$toolchain/sysroot" -Dprefix=/leaf-perl -Dsh=/system/bin/sh \
- -Dld="$bin/x86_64-linux-android26-clang" -Duseshrplib -Duseithreads -Dusemultiplicity \
+ -Dld="$bin/x86_64-linux-android28-clang" -Duseshrplib -Duseithreads -Dusemultiplicity \
  -Doptimize=-O2 --with-libs="-lm -ldl" 2>&1 | tee "$out/results/configure.txt"
 # Keep the target Config.pm shell as /system/bin/sh; recursive make recipes
 # run on the build host and must use the host shell instead.

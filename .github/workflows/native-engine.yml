@@ -52,10 +52,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config autoconf automake libtool libtool-bin bison gperf autoconf-archive curl zip unzip perl poppler-utils
           command -v sdkmanager
           echo "SDK: $ANDROID_HOME"
-          if [ ! -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang" ]; then
+          if [ ! -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang" ]; then
             sdkmanager 'ndk;27.2.12479018'
           fi
-          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           rustup show
@@ -65,13 +65,18 @@ jobs:
           git -C /tmp/leaf-vcpkg checkout --detach a62ce77d56ee07513b4b67de1ec2daeaebfae51a
           /tmp/leaf-vcpkg/bootstrap-vcpkg.sh -disableMetrics
           echo 'VCPKG_ROOT=/tmp/leaf-vcpkg' >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: native-cache
         with:
-          path: |
-            ~/.cache/leaf-vcpkg
+          path: ~/.cache/leaf-vcpkg
           key: leaf-vcpkg-a62ce77-ndk27c-x64-android-v1
       - name: Cross compile native Android Tectonic executable
         run: bash experiments/native-engine/android-probe.sh /tmp/leaf-native-android
+      - uses: actions/cache/save@v4
+        if: always() && steps.native-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/leaf-vcpkg
+          key: leaf-vcpkg-a62ce77-ndk27c-x64-android-v1
       - uses: actions/download-artifact@v4
         with:
           name: native-android-cache-fixture
