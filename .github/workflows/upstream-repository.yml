@@ -78,4 +78,5 @@ jobs:
           path: |
             /tmp/leaf-upstream/results/
             /tmp/leaf-overlay/overlay-summary.json
+            /tmp/leaf-overlay/upstream-path-index.json
           if-no-files-found: warn
