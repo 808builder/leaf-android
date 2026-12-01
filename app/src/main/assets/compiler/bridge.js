@@ -9,6 +9,7 @@
   });
   const ready = await receive(d => d.result !== undefined);
   if(ready.result !== 'ok') throw new Error('Engine initialization failed');
+  worker.postMessage({cmd:'settexliveurl',url:location.origin+'/compiler/texlive/'});
   const job = JSON.parse(LeafCompiler.job());
   const dirs = new Set();
   for(let i=0;i<job.files.length;i++){
@@ -26,9 +27,13 @@
    worker.postMessage({cmd:'writefile',url:f.path,src:bytes},[bytes.buffer]);
   }
   worker.postMessage({cmd:'setmainfile',url:job.main});
-  const pending=receive(d=>d.cmd==='compile');
-  worker.postMessage({cmd:'compilelatex'});
-  const result=await pending;
+  let result;
+  for(let pass=0;pass<3;pass++){
+   const pending=receive(d=>d.cmd==='compile');
+   worker.postMessage({cmd:'compilelatex'});
+   result=await pending;
+   if(result.result!=='ok'||!result.pdf)break;
+  }
   const log=String(result.log||'').slice(-120000);
   if(result.result!=='ok'||!result.pdf)throw new Error(log||'Compilation failed');
   const pdf=new Uint8Array(result.pdf);
