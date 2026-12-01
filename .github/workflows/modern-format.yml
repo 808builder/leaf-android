@@ -37,20 +37,11 @@ jobs:
             python3 /leaf/tools/bundle-texlive.py
           '
           sudo chown -R "$(id -u):$(id -g)" app/src/main/assets/compiler
-      - name: Retrieve original SIAM template for private testing
+      - name: Retrieve pinned unchanged SIAM class for private testing only
         run: |
-          if curl --fail --location --retry 2 --max-time 60 'https://epubs.siam.org/pb-assets/macros/standard/siamart_250211.zip' -o /tmp/leaf-siam/template.zip; then
-            python3 - <<'PY'
-          import pathlib, zipfile
-          target = pathlib.Path('/tmp/leaf-siam')
-          with zipfile.ZipFile(target/'template.zip') as z:
-              for name in z.namelist():
-                  if pathlib.PurePosixPath(name).name == 'siamart250211.cls':
-                      (target/'siamart250211.cls').write_bytes(z.read(name))
-          PY
-          else
-            echo 'Original template download unavailable; will still probe kernel hooks.'
-          fi
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/grantbruer/quarto-siam/4e4000db7c28c546ac9752d1502f65fb5b2cced2/_extensions/siam/siamart250211.cls' -o /tmp/leaf-siam/siamart250211.cls
+          test "$(git hash-object /tmp/leaf-siam/siamart250211.cls)" = f9f843213234d3e7d0be5f1957b0f38f5fec6ebf
+          grep -F '2025/02/11 v1.4.6' /tmp/leaf-siam/siamart250211.cls
       - name: Probe format and SIAM class
         run: |
           node experiments/modern-format/probe.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-siam/siamart250211.cls /tmp/leaf-probe

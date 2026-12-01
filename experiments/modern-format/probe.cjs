@@ -78,7 +78,8 @@ async function compile(name,passes=3) {
  if(formatOnly)return;
  if(!fs.existsSync(siamPath))throw new Error('Official 2025 SIAM fixture unavailable; hook passed, SIAM not verified');
  const cls=fs.readFileSync(siamPath);await write('siamart250211.cls',cls);
- await write('siam-test.tex',Buffer.from('\\documentclass{siamart250211}\n\\begin{document}\\section{Test}A test equation: $x^2=1$.\\begin{lemma}A lemma.\\end{lemma}\\end{document}\n'));
- await compile('siam-test.tex');
+ await write('siam-test.tex',Buffer.from('\\documentclass[review]{siamart250211}\n\\title{Leaf compatibility test}\\author{Test Author}\n\\begin{document}\\maketitle\\begin{abstract}A synthetic test.\\end{abstract}\\section{Test}\\begin{equation}\\label{eq:one}x^2=1\\end{equation}\\begin{lemma}\\label{lem:one}A test lemma.\\end{lemma}See \\cref{lem:one} and \\cref{eq:one}.\\end{document}\n'));
+ const siam=await compile('siam-test.tex');
+ assert.ok(!/There were undefined references|Reference .* undefined|Undefined control sequence/.test(siam.log),'Unresolved SIAM references');
  console.log('PASS: exact SIAM 2025 class compiled');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{fs.mkdirSync(outPath,{recursive:true});fs.writeFileSync(path.join(outPath,'missing-lookups.txt'),[...missing].sort().join('\n'));});
