@@ -1,0 +1,62 @@
+name: Modern LaTeX format experiment
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/modern-format/**'
+      - '.github/workflows/modern-format.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Download pinned engine
+        run: |
+          mkdir -p /tmp/leaf-engine /tmp/leaf-siam /tmp/leaf-probe
+          curl --fail --location --retry 3 'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip' -o /tmp/leaf-engine/engine.zip
+          python3 - <<'PY'
+          import zipfile, pathlib
+          target = pathlib.Path('/tmp/leaf-engine')
+          with zipfile.ZipFile(target / 'engine.zip') as z:
+              for item in z.namelist():
+                  name = pathlib.PurePosixPath(item).name
+                  if name in ('swiftlatexpdftex.js','swiftlatexpdftex.wasm'):
+                      (target / name).write_bytes(z.read(item))
+          PY
+      - name: Collect TeX Live 2021 runtime separately
+        run: |
+          docker run --rm -v "$PWD:/leaf" ubuntu:22.04 bash -ec '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended python3
+            python3 /leaf/tools/bundle-texlive.py
+          '
+          sudo chown -R "$(id -u):$(id -g)" app/src/main/assets/compiler
+      - name: Retrieve original SIAM template for private testing
+        run: |
+          if curl --fail --location --retry 2 --max-time 60 'https://epubs.siam.org/pb-assets/macros/standard/siamart_250211.zip' -o /tmp/leaf-siam/template.zip; then
+            python3 - <<'PY'
+          import pathlib, zipfile
+          target = pathlib.Path('/tmp/leaf-siam')
+          with zipfile.ZipFile(target/'template.zip') as z:
+              for name in z.namelist():
+                  if pathlib.PurePosixPath(name).name == 'siamart250211.cls':
+                      (target/'siamart250211.cls').write_bytes(z.read(name))
+          PY
+          else
+            echo 'Original template download unavailable; will still probe kernel hooks.'
+          fi
+      - name: Probe format and SIAM class
+        run: |
+          node experiments/modern-format/probe.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-siam/siamart250211.cls /tmp/leaf-probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: modern-format-diagnostics
+          path: /tmp/leaf-probe/
+          if-no-files-found: warn
