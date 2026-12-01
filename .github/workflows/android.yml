@@ -20,6 +20,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Bundle pinned SwiftLaTeX release
+        run: |
+          curl --fail --location --retry 3 'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip' -o /tmp/swiftlatex.zip
+          python3 - <<'PY'
+          import pathlib, zipfile
+          target = pathlib.Path('app/src/main/assets/compiler')
+          wanted = {'swiftlatexpdftex.js','swiftlatexpdftex.wasm'}
+          with zipfile.ZipFile('/tmp/swiftlatex.zip') as z:
+              for item in z.namelist():
+                  name = pathlib.PurePosixPath(item).name
+                  if name in wanted:
+                      (target/name).write_bytes(z.read(item))
+          for name in wanted:
+              if not (target/name).is_file():
+                  raise SystemExit('Missing engine asset: '+name)
+          PY
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
