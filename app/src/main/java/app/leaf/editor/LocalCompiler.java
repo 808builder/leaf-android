@@ -15,6 +15,7 @@ final class LocalCompiler {
  private final Activity activity;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final File project,output,temp;
+ private File workingRoot;
  private final Callback callback;
  private final List<File> files=new ArrayList<>();
  private final String job;
@@ -28,6 +29,10 @@ final class LocalCompiler {
   this.activity=a;this.project=project;this.output=output;this.callback=callback;
   temp=new File(output.getParentFile(),"compile-"+UUID.randomUUID()+".tmp");
   collect(project);
+  workingRoot=project;
+  // A ZIP often contains a single enclosing folder. Compile from that folder.
+  File parent=main.getParentFile();
+  if(parent!=null&&!parent.equals(project)&&files.stream().allMatch(f->f.toPath().startsWith(parent.toPath())))workingRoot=parent;
   JSONArray array=new JSONArray();
   long size=0;
   for(File f:files){
@@ -36,7 +41,7 @@ final class LocalCompiler {
   }
   JSONObject data=new JSONObject();data.put("files",array);data.put("main",relative(main));job=data.toString();
  }
- private String relative(File f){return project.toPath().relativize(f.toPath()).toString();}
+ private String relative(File f){return workingRoot.toPath().relativize(f.toPath()).toString();}
  private void collect(File dir)throws IOException{
   File[] entries=dir.listFiles();if(entries==null)throw new IOException("Cannot read project directory");
   for(File f:entries){if(f.isDirectory())collect(f);else if(!f.getName().startsWith(".leaf-save-"))files.add(f);}
@@ -91,11 +96,16 @@ final class LocalCompiler {
      case "26":ext=new String[]{".tex",".sty",".cls"};break;
      case "32":ext=new String[]{".pfb",".pfa"};break;
      case "33":ext=new String[]{".vf"};break;
+     case "36":ext=new String[]{".ttf"};break;
      case "44":ext=new String[]{".enc"};break;
+     case "47":ext=new String[]{".otf"};break;
+     case "48":ext=new String[]{".cfg"};break;
      default:ext=new String[]{};
     }
-    ArrayList<String> candidates=new ArrayList<>();candidates.add(name);
-    for(String suffix:ext)if(!name.endsWith(suffix))candidates.add(name+suffix);
+    ArrayList<String> candidates=new ArrayList<>();
+    if(!name.contains("."))for(String suffix:ext)candidates.add(name+suffix);
+    candidates.add(name);
+    if(name.contains("."))for(String suffix:ext)if(!name.endsWith(suffix))candidates.add(name+suffix);
     for(String candidate:candidates)try{
      InputStream stream=activity.getAssets().open("compiler/texlive/"+candidate);
      Map<String,String> headers=new HashMap<>();headers.put("fileid",candidate);headers.put("Cache-Control","no-store");
@@ -127,7 +137,7 @@ final class LocalCompiler {
   try{
    if(stream!=null)stream.close();
    if(ok){
-    try(RandomAccessFile f=new RandomAccessFile(temp,"r")){if(f.length()<5||!f.readLine().startsWith("%PDF-"))throw new IOException("Engine did not return a PDF");}
+    try(RandomAccessFile f=new RandomAccessFile(temp,"r")){byte[] signature=new byte[5];f.readFully(signature);if(!"%PDF-".equals(new String(signature,java.nio.charset.StandardCharsets.US_ASCII)))throw new IOException("Engine did not return a PDF");}
     java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
    }
   }catch(Exception e){ok=false;log=e.toString();}

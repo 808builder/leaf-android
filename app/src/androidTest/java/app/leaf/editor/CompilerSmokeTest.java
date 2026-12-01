@@ -46,6 +46,21 @@ public class CompilerSmokeTest {
    assertArrayEquals("Failed compile replaced last good PDF",saved,Files.readAllBytes(pdf.toPath()));
   }
  }
+ @Test public void wrappedProjectWithMathAndBibliography() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"wrapped-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+   try(ZipOutputStream zip=new ZipOutputStream(bytes)){
+    entry(zip,"paper/main.tex","\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n\\input{sections/model}\n\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}");
+    entry(zip,"paper/sections/model.tex","\\begin{equation}\\label{eq:one}\\Delta u=f\\end{equation}\nEquation~\\eqref{eq:one}. A reference~\\cite{sample}.");
+    entry(zip,"paper/refs.bib","@book{sample,author={Example, A.},title={Mathematics},publisher={Example Press},year={2022}}");
+   }
+   File project=new File(dir,"project");File main=ProjectArchive.extract(new ByteArrayInputStream(bytes.toByteArray()),project);
+   assertEquals("paper",main.getParentFile().getName());File pdf=new File(dir,"compiled.pdf");
+   compile(scenario,project,main,pdf);assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));

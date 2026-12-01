@@ -83,7 +83,17 @@ public class MainActivity extends Activity {
  }
  void pick(){if(compiler!=null||!save())return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);}
  String name(android.net.Uri u){try(Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int idx=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(idx>=0)return c.getString(idx);}}return "main.tex";}
- void files(){if(compiler!=null||!save()||project==null)return;showEditor();ArrayList<File> list=new ArrayList<>();collect(project,list);list.removeIf(f->!f.getName().matches("(?i).*\\.(tex|bib|sty|cls|txt|bst|cfg|def)$"));list.sort(Comparator.comparing(File::getPath));String[] labels=list.stream().map(this::relative).toArray(String[]::new);new AlertDialog.Builder(this).setTitle("Project files").setItems(labels,(d,n)->{try{open(list.get(n));}catch(Exception e){error(e);}}).show();}
+ void files(){if(compiler!=null||!save()||project==null)return;showEditor();ArrayList<File> list=new ArrayList<>();collect(project,list);list.removeIf(f->!f.getName().matches("(?i).*\\.(tex|bib|sty|cls|txt|bst|cfg|def)$"));list.sort(Comparator.comparing(File::getPath));String[] labels=list.stream().map(this::relative).toArray(String[]::new);new AlertDialog.Builder(this).setTitle("Project files").setItems(labels,(d,n)->{try{open(list.get(n));}catch(Exception e){error(e);}}).setNeutralButton("Main document",(d,w)->chooseMain()).setPositiveButton("Close",null).show();}
+ void chooseMain(){
+  if(compiler!=null||!save())return;
+  ArrayList<File> candidates=new ArrayList<>();collect(project,candidates);
+  candidates.removeIf(f->!f.getName().toLowerCase(Locale.ROOT).endsWith(".tex"));
+  candidates.sort(Comparator.comparing(File::getPath));
+  String[] labels=candidates.stream().map(this::relative).toArray(String[]::new);
+  new AlertDialog.Builder(this).setTitle("Main document to compile").setSingleChoiceItems(labels,candidates.indexOf(main),(d,n)->{
+   main=candidates.get(n);remember();d.dismiss();status.setText("Main document: "+relative(main));
+  }).setNegativeButton("Cancel",null).show();
+ }
  void collect(File dir,List<File> out){File[] fs=dir.listFiles();if(fs!=null)for(File f:fs){if(f.isDirectory())collect(f,out);else out.add(f);}}
  void export(){
   if(compiler!=null||!save()||project==null)return;

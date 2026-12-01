@@ -9,6 +9,12 @@
   });
   const ready = await receive(d => d.result !== undefined);
   if(ready.result !== 'ok') throw new Error('Engine initialization failed');
+  async function sendChecked(message, transfers=[]){
+   const response=receive(d=>d.cmd===message.cmd);
+   worker.postMessage(message,transfers);
+   const result=await response;
+   if(result.result!=='ok')throw new Error('Compiler cannot load '+message.url);
+  }
   worker.postMessage({cmd:'settexliveurl',url:location.origin+'/compiler/texlive/'});
   const job = JSON.parse(LeafCompiler.job());
   const dirs = new Set();
@@ -16,7 +22,7 @@
    const f=job.files[i]; let dir='';
    for(const part of f.path.split('/').slice(0,-1)){
     dir=dir?dir+'/'+part:part;
-    if(!dirs.has(dir)){worker.postMessage({cmd:'mkdir',url:dir});dirs.add(dir);}
+    if(!dirs.has(dir)){await sendChecked({cmd:'mkdir',url:dir});dirs.add(dir);}
    }
    const bytes=new Uint8Array(f.size);
    for(let offset=0;offset<f.size;offset+=65536){
@@ -24,7 +30,7 @@
     if(s.length!==Math.min(65536,f.size-offset))throw new Error('Source changed or unreadable: '+f.path);
     for(let j=0;j<s.length;j++)bytes[offset+j]=s.charCodeAt(j);
    }
-   worker.postMessage({cmd:'writefile',url:f.path,src:bytes},[bytes.buffer]);
+   await sendChecked({cmd:'writefile',url:f.path,src:bytes},[bytes.buffer]);
   }
   worker.postMessage({cmd:'setmainfile',url:job.main});
   let result;
