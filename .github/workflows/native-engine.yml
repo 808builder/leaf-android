@@ -65,6 +65,11 @@ jobs:
           git -C /tmp/leaf-vcpkg checkout --detach a62ce77d56ee07513b4b67de1ec2daeaebfae51a
           /tmp/leaf-vcpkg/bootstrap-vcpkg.sh -disableMetrics
           echo 'VCPKG_ROOT=/tmp/leaf-vcpkg' >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/leaf-vcpkg
+          key: leaf-vcpkg-a62ce77-ndk27c-x64-android-v1
       - name: Cross compile native Android Tectonic executable
         run: bash experiments/native-engine/android-probe.sh /tmp/leaf-native-android
       - uses: actions/download-artifact@v4

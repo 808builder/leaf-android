@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Native Perl feasibility only; not a Biber implementation.
 set -euo pipefail
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$(realpath -m "$1")"
 mkdir -p "$out"/{sources,results,stage}
 cd "$out/sources"
@@ -20,7 +21,8 @@ cd perl-5.36.3
 tar --strip-components=1 -xzf ../perl-cross-1.5.2.tar.gz
 toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 bin="$toolchain/bin"
-export PATH="$bin:$PATH"
+source "$script_dir/ndk-tools.sh"
+leaf_android_tool_aliases "$bin" x86_64-linux-android "$out/tool-aliases"
 # Use a standalone prefix, with explicit PERL5LIB at execution time.
 # No Termux-specific paths or binaries.
 ./configure --target=x86_64-linux-android --with-cc="$bin/x86_64-linux-android26-clang" \

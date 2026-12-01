@@ -9,7 +9,12 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$toolchain/x86_64-linux-android
 export CC_x86_64_linux_android="$toolchain/x86_64-linux-android26-clang"
 export CXX_x86_64_linux_android="$toolchain/x86_64-linux-android26-clang++"
 export AR_x86_64_linux_android="$toolchain/llvm-ar"
+export RANLIB_x86_64_linux_android="$toolchain/llvm-ranlib"
+source "$(dirname "${BASH_SOURCE[0]}")/ndk-tools.sh"
+leaf_android_tool_aliases "$toolchain" "$target" "$1/tool-aliases"
 export CARGO_BUILD_JOBS=2
+export VCPKG_BINARY_SOURCES="clear;files,$HOME/.cache/leaf-vcpkg,readwrite"
+mkdir -p "$HOME/.cache/leaf-vcpkg"
 mkdir -p "$1/results"
 "$toolchain/x86_64-linux-android26-clang" --version | tee "$1/results/clang-version.txt"
 rustc --version | tee "$1/results/rust-version.txt"
