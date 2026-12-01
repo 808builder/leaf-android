@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
  void open(File f)throws IOException{if(f.length()>LIMIT)throw new IOException("Source file exceeds editor limit");String s=new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8);editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);source=f;loading=true;
  try{editor.setText(s);SourceColors.apply(editor.getText());dirty=false;}finally{loading=false;}
  editor.setSelection(Math.min(s.length(),Math.max(0,getPreferences(0).getInt("cursor:"+project.getName()+":"+relative(f),0))));title.setText(getPreferences(0).getString("name:"+project.getName(),"Leaf"));filename.setText(relative(f));getPreferences(0).edit().putString("last:"+project.getName(),relative(f)).apply();}
- boolean save(){editHandler.removeCallbacks(autosave);if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();if(!dirty)return true;try{revisions.checkpoint(project.getName(),relative(source),source,false);File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}dirty=false;return true;}catch(Exception e){error(e);return false;}}
+ boolean save(){editHandler.removeCallbacks(autosave);if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();if(!dirty)return true;try{try{revisions.checkpoint(project.getName(),relative(source),source,false);}catch(IOException e){android.util.Log.w("Leaf","Revision checkpoint unavailable",e);}File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}dirty=false;return true;}catch(Exception e){error(e);return false;}}
  File pdfFile(){return new File(getFilesDir(),project.getName()+".pdf");}
  void updateTabs(){if(editorTab==null||pdfTab==null)return;editorTab.setSelected(!pdfMode);pdfTab.setSelected(pdfMode);editorTab.setText(pdfMode?"Editor":"✓ Editor");pdfTab.setText(pdfMode?"✓ PDF":"PDF");}
  void markPdfStale(){if(project!=null)getPreferences(0).edit().putBoolean("stale:"+project.getName(),true).apply();}
@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
   try{
-   if(source!=null)revisions.checkpoint(project.getName(),relative(source),source,true);
+   if(source!=null)try{revisions.checkpoint(project.getName(),relative(source),source,true);}catch(IOException e){android.util.Log.w("Leaf","Revision checkpoint unavailable",e);}
    editor.setEnabled(false);keys.setEnabled(false);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
    compileButton.setText("Cancel");status.setText("Compiling locally…");

@@ -139,7 +139,10 @@ final class LocalCompiler {
    if(ok){
     try(RandomAccessFile f=new RandomAccessFile(temp,"r")){byte[] signature=new byte[5];f.readFully(signature);if(!"%PDF-".equals(new String(signature,java.nio.charset.StandardCharsets.US_ASCII)))throw new IOException("Engine did not return a PDF");}
     // Validate with Android itself before replacing the last readable output.
-    try(android.graphics.pdf.PdfRenderer check=new android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY))){if(check.getPageCount()<1)throw new IOException("Compiled PDF contains no pages");}
+    android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(temp,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+    android.graphics.pdf.PdfRenderer check;
+    try{check=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception e){fd.close();throw e;}
+    try(android.graphics.pdf.PdfRenderer verified=check){if(verified.getPageCount()<1)throw new IOException("Compiled PDF contains no pages");}
     java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
    }
   }catch(Exception e){ok=false;log=e.toString();}
