@@ -6,7 +6,8 @@ on:
       - '.github/workflows/upstream-extension-release.yml'
       - 'experiments/runtime-android/UpstreamExtensionAndroidTest.java'
       - 'experiments/upstream-repository/extend.py'
-      - 'experiments/runtime-android/UpstreamExtensionAndroidTest.java'
+      - 'experiments/upstream-repository/runtime_paths.py'
+      - 'experiments/upstream-repository/test_runtime_paths.py'
 permissions:
   contents: read
   actions: read
@@ -53,6 +54,7 @@ jobs:
           path: /tmp/leaf-metadata
       - name: Resolve missing filename from frozen upstream metadata and extend catalog
         run: |
+          python3 experiments/upstream-repository/test_runtime_paths.py
           metadata=$(find /tmp/leaf-metadata -name upstream-index.json -print -quit)
           test -n "$metadata"
           python3 experiments/upstream-repository/extend.py /tmp/leaf-packs /tmp/leaf-repository "$metadata" /tmp/leaf-extended epsf.sty

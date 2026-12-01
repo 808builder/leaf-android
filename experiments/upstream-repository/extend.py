@@ -4,6 +4,7 @@ Fail closed on ambiguous ownership, incompatible resource aliases, dependencies
 or install actions. No scripts run; old resource bytes are never overwritten.
 """
 import hashlib,json,pathlib,re,sys,tarfile,io,urllib.request,zipfile,collections
+from runtime_paths import relative
 packs,repo,metadata,out=map(pathlib.Path,sys.argv[1:5])
 requested=sys.argv[5:]
 assert requested and len(requested)<=20
@@ -18,10 +19,6 @@ assert repository["catalog_sha256"]==old_hash
 db=json.loads(metadata.read_text())
 assert db["database_sha512"]=="783f4f12bac5483da09a07f554f0dd73c06145233b447d1425b370a5efcc1f0c6f11c61a97ffe4d1864e3f2d49ab8c622806f11e953f1294f2a368959956cec0"
 new_packages={}; new_blobs={}; report=[]
-def relative(path):
-    for prefix in ("RELOC/","texmf-dist/"):
-        if path.startswith(prefix):return path[len(prefix):]
-    raise ValueError("Not a relocatable runtime path: "+path)
 for name in requested:
     assert re.fullmatch(r"[A-Za-z0-9_.+-]{1,200}",name)
     if name in files:continue
@@ -33,21 +30,21 @@ for name in requested:
     assert not record["depends"] and not record["execute"],("Needs dependency/map resolver",pkg)
     assert record["category"]=="Package"
     declared={relative(p) for p in record["runfiles"]}
-    assert declared and all(p.startswith(("tex/","bibtex/")) for p in declared),("Not a pure TeX/BibTeX package",pkg)
+    assert declared and None not in declared and all(p.startswith(("tex/","bibtex/")) for p in declared),("Not a pure TeX/BibTeX package",pkg)
     assert int(record["containersize"])<=5*1024*1024
     assert re.fullmatch(r"[a-f0-9]{128}",record["containerchecksum"])
     url="https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2021/tlnet-final/archive/"+pkg+".tar.xz"
     with urllib.request.urlopen(url,timeout=45) as response:
         data=response.read(5*1024*1024+1)
     assert len(data)==int(record["containersize"]) and hashlib.sha512(data).hexdigest()==record["containerchecksum"],("Archive mismatch",pkg)
-    seen=set();assigned={};added=[]
+    seen=set();assigned={};added=[];archive_paths=[]
     with tarfile.open(fileobj=io.BytesIO(data),mode="r:xz") as archive:
         for item in archive:
             path=pathlib.PurePosixPath(item.name)
             assert not path.is_absolute() and ".." not in path.parts
             if not item.isfile():continue
-            if not str(path).startswith(("RELOC/","texmf-dist/")):continue
-            rel=relative(str(path))
+            archive_paths.append(item.name)
+            rel=relative(item.name)
             if rel not in declared:continue
             assert rel not in seen and item.size<=8*1024*1024
             seen.add(rel);alias=path.name
@@ -73,9 +70,9 @@ for name in requested:
                 new_blobs[digest]=raw;assigned[digest]=len(raw)
                 repository["resources"][alias]=pkg
             added.append(alias)
-    assert seen==declared and name in files,("Incomplete package",pkg,declared-seen)
+    assert seen==declared and name in files,("Incomplete package",pkg,declared-seen,archive_paths[:30])
     if assigned:new_packages[pkg]=assigned
-    report.append({"package":pkg,"requested":name,"revision":record["revision"],"sha512":record["containerchecksum"],"added":added})
+    report.append({"package":pkg,"requested":name,"revision":record["revision"],"sha512":record["containerchecksum"],"added":added,"archive_paths":archive_paths})
 assert all(n in files for n in requested)
 catalog["release"]="2021-overlay-extensions-v1"
 index=json.dumps(catalog,sort_keys=True,separators=(",",":")).encode()

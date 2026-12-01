@@ -35,7 +35,7 @@ public class UpstreamExtensionAndroidTest {
    assertNull(store.snapshot().missingPack("lmodern.sty"));
    assertNull(store.snapshot().missingPack("epsf.sty"));
    try(InputStream in=store.snapshot().open("epsf.tex")){assertTrue(in.read()>=0);}
-   assertTrue(store.snapshot().open("epsf.sty").read()>=0);
+   try(InputStream in=store.snapshot().open("epsf.sty")){assertTrue(in.read()>=0);}
    assertEquals(text,new String(Files.readAllBytes(source.get().toPath()),StandardCharsets.UTF_8));
    scenario.onActivity(a->{assertTrue(a.compileLog.contains("Runtime: installed packs"));assertTrue(a.automaticRecoveries>=1);});
    // A second document exercises a different optional package.
