@@ -25,9 +25,9 @@ for block in re.split(r"\r?\n\r?\n",data.decode("utf-8",errors="replace")):
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+",name) or name in (".",".."):continue
     packages[name]=row
     for path in row["runfiles"]:
-        if path.startswith("texmf-dist/"):
+        if path.startswith(("texmf-dist/","RELOC/")):
             by_name[pathlib.PurePosixPath(path).name].add(name)
-assert len(packages)>3000 and len(by_name)>10000
+assert len(packages)>3000 and len(by_name)>50000
 def dependencies(name):
     visited=set();unresolved=set();stack=[name]
     while stack:

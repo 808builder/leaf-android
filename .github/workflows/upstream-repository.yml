@@ -7,10 +7,11 @@ on:
       - '.github/workflows/upstream-repository.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   inspect:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Fetch frozen 2021 TeX Live database and published checksum
@@ -31,9 +32,50 @@ jobs:
           archive=$(python3 -c 'import json; print(json.load(open("/tmp/leaf-upstream/results/latin-modern-selection.json"))["archive"])')
           curl --fail --location --retry 3 --max-time 180 "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2021/tlnet-final/archive/$archive" -o /tmp/leaf-upstream/selected.tar.xz
           python3 experiments/upstream-repository/verify.py /tmp/leaf-upstream/results/latin-modern-selection.json /tmp/leaf-upstream/selected.tar.xz /tmp/leaf-upstream/results
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: reduced-runtime-packs
+          run-id: 46581014096
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-packs
+      - uses: actions/download-artifact@v4
+        with:
+          name: modern-format-diagnostics
+          run-id: 46573974803
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-traces
+      - name: Construct isolated runtime overlay with declarative font map registration
+        run: |
+          python3 experiments/upstream-repository/overlay.py /tmp/leaf-packs /tmp/leaf-upstream/results/latin-modern-selection.json /tmp/leaf-upstream/selected.tar.xz /tmp/leaf-overlay
+      - name: Retrieve pinned compiler and test Latin Modern plus baseline matrix
+        run: |
+          mkdir -p /tmp/leaf-engine
+          curl --fail --location --retry 3 'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip' -o /tmp/leaf-engine/engine.zip
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          target=Path('/tmp/leaf-engine')
+          with zipfile.ZipFile(target/'engine.zip') as z:
+              for item in z.namelist():
+                  name=Path(item).name
+                  if name in ('swiftlatexpdftex.js','swiftlatexpdftex.wasm'):
+                      (target/name).write_bytes(z.read(item))
+          source=Path('experiments/modern-format/compatibility.cjs').read_text()
+          anchor='const cases = ['
+          assert anchor in source
+          source=source.replace(anchor,anchor+r"""
+           ['latin-modern','\\documentclass{article}\\usepackage[T1]{fontenc}\\usepackage{lmodern}\\begin{document}Latin Modern and $x^2$.\\end{document}'],""")
+          Path('/tmp/leaf-upstream/probe.cjs').write_text(source)
+          PY
+          LEAF_PACK_INDEX=/tmp/leaf-overlay/index.json node /tmp/leaf-upstream/probe.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-upstream/results/compiler
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: upstream-package-index
-          path: /tmp/leaf-upstream/results/
+          path: |
+            /tmp/leaf-upstream/results/
+            /tmp/leaf-overlay/overlay-summary.json
           if-no-files-found: warn
