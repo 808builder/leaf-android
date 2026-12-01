@@ -165,6 +165,10 @@ public class CompilerSmokeTest {
    assertTrue(log.get(),log.get().contains("Converted figs/fig12.eps -> figs/fig12-eps-converted-to.pdf"));
    assertArrayEquals(eps,Files.readAllBytes(fig.toPath()));
    assertFalse(new File(figs,"fig12-eps-converted-to.pdf").exists());
+   assertFalse(new File(figs,"fig12.pdf").exists());
+   Files.write(main.toPath(),"\\documentclass{article}\\usepackage{graphicx,epstopdf}\\graphicspath{{figs/}}\\begin{document}\\includegraphics[width=3cm]{fig12.eps}\\end{document}".getBytes(StandardCharsets.UTF_8));
+   compile(scenario,dir,main,pdf);
+   assertArrayEquals(eps,Files.readAllBytes(fig.toPath()));
    assertNotNull(renderHash(pdf));
   }
  }

@@ -21,14 +21,23 @@
   const known=new Set(job.files.map(f=>f.path));
   const conversionNotes=[];
   let generatedBytes=0;
-  const convertEps=(bytes)=>new Promise((resolve,reject)=>{
+  let gsWasm;
+  const convertEps=async(bytes)=>{
+   if(!gsWasm){
+    const response=await fetch(new URL('gs-core.wasm',location.href));
+    if(!response.ok)throw new Error('Ghostscript WASM HTTP '+response.status);
+    gsWasm=await response.arrayBuffer();
+    if(gsWasm.byteLength<8||new Uint8Array(gsWasm)[0]!==0)throw new Error('Invalid Ghostscript WASM asset');
+   }
+   return new Promise((resolve,reject)=>{
    const gs=new Worker('eps-worker.js');
    const stop=()=>{clearTimeout(timer);gs.terminate();};
    const timer=setTimeout(()=>{stop();reject(new Error('EPS conversion timed out'));},30000);
    gs.onmessage=e=>{stop();if(e.data.ok)resolve(new Uint8Array(e.data.pdf));else reject(new Error(e.data.error));};
    gs.onerror=e=>{stop();reject(new Error(e.message||'EPS converter failed'));};
-   gs.postMessage(bytes);
-  });
+   gs.postMessage({eps:bytes,wasm:gsWasm});
+   });
+  };
   for(let i=0;i<job.files.length;i++){
    const f=job.files[i]; let dir='';
    for(const part of f.path.split('/').slice(0,-1)){
@@ -42,13 +51,21 @@
     for(let j=0;j<s.length;j++)bytes[offset+j]=s.charCodeAt(j);
    }
    if(/\.eps$/i.test(f.path)){
-    const target=f.path.slice(0,-4)+'-eps-converted-to.pdf';
+    const stem=f.path.slice(0,-4);
+    const target=stem+'-eps-converted-to.pdf';
+    const alias=stem+'.pdf';
+    const sibling=job.files.some(other=>other.path!==f.path&&['.pdf','.png','.jpg','.jpeg','.mps','.jbig2','.jb2'].some(ext=>other.path.toLowerCase()===stem.toLowerCase()+ext));
     if(!known.has(target)){
      try{
       const converted=await convertEps(bytes);
       generatedBytes+=converted.length;
       if(generatedBytes>64*1024*1024)throw new Error('Generated figures exceed 64 MB');
-      await sendChecked({cmd:'writefile',url:target,src:converted},[converted.buffer]);
+      if(!sibling&&!known.has(alias)){
+       generatedBytes+=converted.length;
+       if(generatedBytes>64*1024*1024)throw new Error('Generated figures exceed 64 MB');
+       const copy=converted.slice();await sendChecked({cmd:'writefile',url:alias,src:copy},[copy.buffer]);known.add(alias);
+      }
+      await sendChecked({cmd:'writefile',url:target,src:converted},[converted.buffer]);known.add(target);
       conversionNotes.push('Converted '+f.path+' -> '+target);
      }catch(e){conversionNotes.push('EPS conversion failed for '+f.path+': '+String(e));}
     }

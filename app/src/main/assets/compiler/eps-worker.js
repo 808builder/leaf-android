@@ -5,8 +5,8 @@ self.onmessage=async({data})=>{
  let logs=[];
  const log=m=>{logs.push(String(m));if(logs.length>40)logs.shift();};
  try{
-  const core=await createGhostscriptCore({locateFile:name=>new URL(name,self.location.href).href,print:log,printErr:log});
-  core.FS.writeFile('/input.eps',new Uint8Array(data));
+  const core=await createGhostscriptCore({wasmBinary:new Uint8Array(data.wasm),print:log,printErr:log});
+  core.FS.writeFile('/input.eps',new Uint8Array(data.eps));
   let code=0;
   try{const n=core.callMain(['-dSAFER','-dBATCH','-dNOPAUSE','-dEPSCrop','-sDEVICE=pdfwrite','-dCompatibilityLevel=1.5','-sOutputFile=/output.pdf','/input.eps']);if(typeof n==='number')code=n;}
   catch(e){if(typeof e.status==='number')code=e.status;else throw e;}
