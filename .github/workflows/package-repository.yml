@@ -1,0 +1,79 @@
+name: Individual runtime package repository
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/package-repository/**'
+      - '.github/workflows/package-repository.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: reduced-runtime-packs
+          run-id: 46581014096
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-packs
+      - uses: actions/download-artifact@v4
+        with:
+          name: modern-format-diagnostics
+          run-id: 46573974803
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-traces
+      - name: Build static repository of individually addressable packages
+        run: python3 experiments/package-repository/build.py /tmp/leaf-packs /tmp/leaf-repo
+      - name: Retrieve pinned compiler
+        run: |
+          mkdir -p /tmp/leaf-engine
+          curl --fail --location --retry 3 'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip' -o /tmp/leaf-engine/engine.zip
+          python3 - <<'PY'
+          import pathlib,zipfile
+          target=pathlib.Path('/tmp/leaf-engine')
+          with zipfile.ZipFile(target/'engine.zip') as z:
+              for item in z.namelist():
+                  name=pathlib.PurePosixPath(item).name
+                  if name in ('swiftlatexpdftex.js','swiftlatexpdftex.wasm'):
+                      (target/name).write_bytes(z.read(item))
+          PY
+      - name: Verify dependency-driven installation against actual compiler
+        run: |
+          python3 experiments/package-repository/recover.py /tmp/leaf-packs /tmp/leaf-repo /tmp/leaf-engine/swiftlatexpdftex.js experiments/modern-format/compatibility.cjs /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-recovery
+      - name: Publish verified static repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: leaf-package-repository
+          path: /tmp/leaf-repo/
+      - name: Publish recovery proof and selected archives
+        if: success()
+        run: |
+          mkdir -p /tmp/leaf-selected
+          python3 - <<'PY'
+          import json,shutil,pathlib
+          summary=pathlib.Path('/tmp/leaf-recovery/recovery-summary.json')
+          dest=pathlib.Path('/tmp/leaf-selected')
+          shutil.copyfile(summary,dest/summary.name)
+          for package in json.loads(summary.read_text())['packages']:
+              shutil.copyfile('/tmp/leaf-repo/packages/'+package+'.zip',dest/(package+'.zip'))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: recovery-package-fixtures
+          path: /tmp/leaf-selected/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repository-compiler-diagnostics
+          path: |
+            /tmp/leaf-recovery/attempt-*/
+            /tmp/leaf-recovery/recovery-summary.json
+          if-no-files-found: warn
