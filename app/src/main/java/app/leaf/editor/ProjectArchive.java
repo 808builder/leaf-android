@@ -14,7 +14,12 @@ public final class ProjectArchive {
    ZipEntry entry; byte[] buffer=new byte[16384];
    while((entry=zip.getNextEntry())!=null){
     if(++count>4096) throw new IOException("Too many files");
-    File target=new File(destination,entry.getName());
+    String name=entry.getName();
+    if(name.length()>240||name.startsWith("/")||name.indexOf('\\')>=0||name.chars().anyMatch(Character::isISOControl))throw new IOException("Invalid archive path");
+    String normalized=entry.isDirectory()&&name.endsWith("/")?name.substring(0,name.length()-1):name;
+    String[] parts=normalized.split("/",-1);if(parts.length>24)throw new IOException("Archive folder nesting too deep");
+    for(String part:parts)if(part.isEmpty()||part.equals(".")||part.equals(".."))throw new IOException("Invalid archive path component");
+    File target=new File(destination,name);
     String canonical=target.getCanonicalPath();
     if(!canonical.startsWith(prefix)||!seen.add(canonical)) throw new IOException("Unsafe or duplicate archive path");
     if(entry.isDirectory()){if(!target.isDirectory()&&!target.mkdirs())throw new IOException("Cannot create directory");}
@@ -38,5 +43,5 @@ public final class ProjectArchive {
    char[] b=new char[65536];int n=reader.read(b);return n>0&&new String(b,0,n).contains("\\documentclass");
   }
  }
- private static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);f.delete();}
+ static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File c:children)delete(c);f.delete();}
 }

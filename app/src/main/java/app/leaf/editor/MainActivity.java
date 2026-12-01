@@ -13,19 +13,20 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 public class MainActivity extends Activity {
- EditText editor; TextView title,status; File project,source,main; boolean loading; LocalCompiler compiler; String compileLog=""; Button compileButton; PdfPane pdfPane; LinearLayout keys; LinearLayout bar;
+ EditText editor; TextView title,status; File project,source,main; boolean loading; LocalCompiler compiler; String compileLog=""; Button compileButton; PdfPane pdfPane; LinearLayout keys; LinearLayout bar; LinearLayout navigation; TextView filename; Button editorTab,pdfTab; boolean pdfMode;
  final int LIMIT=4*1024*1024;
  final Handler editHandler=new Handler(Looper.getMainLooper());
  boolean dirty=false;
  RevisionStore revisions;
- final Runnable autosave=()->{if(dirty&&compiler==null&&save())status.setText("Saved locally • compile to update PDF");};
+ final Runnable autosave=()->{if(dirty&&compiler==null&&save())refreshStatus();};
  final Runnable recolor=()->SourceColors.apply(editor.getText());
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  @Override public void onCreate(Bundle b){super.onCreate(b);revisions=new RevisionStore(getFilesDir());
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xffe8efe7);
  root.setOnApplyWindowInsetsListener((v,i)->{
   v.setPadding(dp(12)+i.getSystemWindowInsetLeft(),dp(8)+i.getSystemWindowInsetTop(),dp(12)+i.getSystemWindowInsetRight(),dp(8)+i.getSystemWindowInsetBottom());return i.consumeSystemWindowInsets();});
- title=new TextView(this);title.setTextSize(24);root.addView(title);
+ title=new TextView(this);title.setTextSize(22);title.setTypeface(Typeface.DEFAULT_BOLD);title.setTextColor(0xff20372b);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(title);
+ filename=new TextView(this);filename.setTextSize(12);filename.setTextColor(0xff52665a);filename.setSingleLine(true);filename.setEllipsize(android.text.TextUtils.TruncateAt.START);root.addView(filename);
  bar=new LinearLayout(this);root.addView(bar);
  button(bar,"Projects",()->library());button(bar,"Import",()->pick());button(bar,"Files",()->files());button(bar,"Export",()->export());
  editor=new EditText(this);editor.setTypeface(Typeface.MONOSPACE);editor.setTextSize(15);editor.setGravity(Gravity.TOP);editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -37,31 +38,35 @@ public class MainActivity extends Activity {
   public void onTextChanged(CharSequence s,int start,int before,int count){}
   public void afterTextChanged(android.text.Editable e){
    if(loading)return;
-   dirty=true;editHandler.removeCallbacks(autosave);editHandler.postDelayed(autosave,700);
+   dirty=true;markPdfStale();editHandler.removeCallbacks(autosave);editHandler.postDelayed(autosave,700);
    editHandler.removeCallbacks(recolor);editHandler.postDelayed(recolor,180);
   }
  });
- LinearLayout navigation=new LinearLayout(this);root.addView(navigation);
+ navigation=new LinearLayout(this);root.addView(navigation);
  button(navigation,"Find",()->findText());button(navigation,"Search all",()->searchProject());button(navigation,"Outline",()->outline());button(navigation,"History",()->history());
  keys=new LinearLayout(this);root.addView(keys);for(String k:new String[]{"\\","{","}","$","_","^","&"})button(keys,k,()->{int a=Math.max(0,editor.getSelectionStart()),z=Math.max(0,editor.getSelectionEnd());editor.getText().replace(Math.min(a,z),Math.max(a,z),k);});
  pdfPane=new PdfPane(this);root.addView(pdfPane,new LinearLayout.LayoutParams(-1,0,1));pdfPane.setVisibility(View.GONE);
  LinearLayout tools=new LinearLayout(this);root.addView(tools);
- button(tools,"Editor",()->showEditor());button(tools,"PDF",()->showPdf());button(tools,"Compile",()->compile());compileButton=(Button)tools.getChildAt(2);button(tools,"Log",()->showLog());
- status=new TextView(this);root.addView(status);setContentView(root);
+ button(tools,"Editor",()->showEditor());editorTab=(Button)tools.getChildAt(0);button(tools,"PDF",()->showPdf());pdfTab=(Button)tools.getChildAt(1);button(tools,"Compile",()->compile());compileButton=(Button)tools.getChildAt(2);button(tools,"Log",()->showLog());
+ compileButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff315a42));compileButton.setTextColor(0xffffffff);updateTabs();
+ status=new TextView(this);status.setTextSize(12);status.setTextColor(0xff41564a);status.setMaxLines(2);root.addView(status);setContentView(root);
  try{String dir=getPreferences(0).getString("project","");project=new File(getFilesDir(),dir);String m=getPreferences(0).getString("main","");main=new File(project,m);if(dir.isEmpty()||!main.isFile())newExample();File last=new File(project,getPreferences(0).getString("last:"+project.getName(),relative(main)));open(last.isFile()?last:main);}catch(Exception e){error(e);}
- status.setText("Local project • tap Compile to typeset");
+ if(source!=null)refreshStatus();
  }
- void button(LinearLayout bar,String label,Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(2,0,2,0);bar.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->action.run());}
+ void button(LinearLayout bar,String label,Runnable action){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(2),0,dp(2),0);b.setTextSize(12);b.setMinimumHeight(dp(44));bar.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->action.run());}
  void newExample()throws IOException{project=new File(getFilesDir(),"project-"+UUID.randomUUID());if(!project.mkdir())throw new IOException("Cannot create project");main=new File(project,"main.tex");Files.write(main.toPath(),"\\documentclass{article}\n\\begin{document}\nHello Leaf!\n\\end{document}\n".getBytes(StandardCharsets.UTF_8));getPreferences(0).edit().putString("name:"+project.getName(),"Example project").apply();remember();}
  void remember(){getPreferences(0).edit().putString("project",project.getName()).putString("main",relative(main)).putString("root:"+project.getName(),relative(main)).apply();}
  String relative(File f){return project.toPath().relativize(f.toPath()).toString();}
  void open(File f)throws IOException{if(f.length()>LIMIT)throw new IOException("Source file exceeds editor limit");String s=new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8);editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);source=f;loading=true;
  try{editor.setText(s);SourceColors.apply(editor.getText());dirty=false;}finally{loading=false;}
- editor.setSelection(Math.min(s.length(),Math.max(0,getPreferences(0).getInt("cursor:"+project.getName()+":"+relative(f),0))));title.setText("leaf. / "+relative(f));getPreferences(0).edit().putString("last:"+project.getName(),relative(f)).apply();}
+ editor.setSelection(Math.min(s.length(),Math.max(0,getPreferences(0).getInt("cursor:"+project.getName()+":"+relative(f),0))));title.setText(getPreferences(0).getString("name:"+project.getName(),"Leaf"));filename.setText(relative(f));getPreferences(0).edit().putString("last:"+project.getName(),relative(f)).apply();}
  boolean save(){editHandler.removeCallbacks(autosave);if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();if(!dirty)return true;try{revisions.checkpoint(project.getName(),relative(source),source,false);File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}dirty=false;return true;}catch(Exception e){error(e);return false;}}
  File pdfFile(){return new File(getFilesDir(),project.getName()+".pdf");}
- void showEditor(){pdfPane.rememberPosition();pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);}
- void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{if(!save())return;editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);pdfPane.open(pdfFile());((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){showEditor();error(e);}}
+ void updateTabs(){if(editorTab==null||pdfTab==null)return;editorTab.setSelected(!pdfMode);pdfTab.setSelected(pdfMode);editorTab.setText(pdfMode?"Editor":"✓ Editor");pdfTab.setText(pdfMode?"✓ PDF":"PDF");}
+ void markPdfStale(){if(project!=null)getPreferences(0).edit().putBoolean("stale:"+project.getName(),true).apply();}
+ void refreshStatus(){if(project==null)return;status.setText(!pdfFile().isFile()?"Saved locally • compile to typeset":getPreferences(0).getBoolean("stale:"+project.getName(),false)?"Saved locally • PDF is from an earlier revision":"Saved locally • PDF up to date");}
+ void showEditor(){pdfPane.rememberPosition();pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);navigation.setVisibility(View.VISIBLE);pdfMode=false;updateTabs();}
+ void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{if(!save())return;editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);navigation.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);pdfMode=true;updateTabs();pdfPane.open(pdfFile());((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){showEditor();error(e);}}
  void compile(){
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
@@ -72,7 +77,7 @@ public class MainActivity extends Activity {
    compileButton.setText("Cancel");status.setText("Compiling locally…");
    compiler=new LocalCompiler(this,project,main,pdfFile(),(pdf,log)->{
     compiler=null;compileLog=log;unlock();
-    if(pdf!=null){status.setText("Compilation successful");showPdf();}else status.setText("Compilation failed • view Log. Previous PDF retained.");
+    if(pdf!=null){getPreferences(0).edit().putBoolean("stale:"+project.getName(),false).apply();status.setText("Compilation successful");showPdf();}else status.setText("Compilation failed • view Log. Previous PDF retained.");
    });
    compiler.start();
   }catch(Exception e){if(compiler!=null)compiler.cancel();compiler=null;unlock();error(e);}
@@ -181,7 +186,7 @@ public class MainActivity extends Activity {
    }
   }
   new AlertDialog.Builder(this).setTitle("Local projects").setItems(labels.toArray(new String[0]),(d,n)->{
-   try{switchProject(projects.get(n),roots.get(n));status.setText("Project opened");}catch(Exception e){error(e);}
+   try{switchProject(projects.get(n),roots.get(n));refreshStatus();}catch(Exception e){error(e);}
   }).setNeutralButton("New example",(d,w)->{try{pdfPane.close();showEditor();newExample();open(main);status.setText("New project");}catch(Exception e){error(e);}}).setPositiveButton("Close",null).show();
  }
  void switchProject(File dir,File root)throws IOException{
@@ -211,7 +216,7 @@ public class MainActivity extends Activity {
    try{
     String path=field.getText().toString().trim();
     if(!SourceNavigation.EDITABLE.matcher(path).matches())throw new IOException("Choose a supported source extension");
-    File added=ProjectFiles.add(project,path,new ByteArrayInputStream(new byte[0]));open(added);showEditor();status.setText("Created "+relative(added));
+    File added=ProjectFiles.add(project,path,new ByteArrayInputStream(new byte[0]));open(added);showEditor();markPdfStale();status.setText("Created "+relative(added));
    }catch(Exception e){error(e);}
   }).setNegativeButton("Cancel",null).show();
  }
@@ -225,7 +230,7 @@ public class MainActivity extends Activity {
    try(InputStream in=getContentResolver().openInputStream(uri)){
     if(in==null)throw new IOException("Cannot read selected file");
     File added=ProjectFiles.add(project,field.getText().toString().trim(),in);
-    status.setText("Imported "+relative(added));
+    markPdfStale();status.setText("Imported "+relative(added));
    }catch(Exception e){error(e);}
   }).setNegativeButton("Cancel",null).show();
  }
@@ -236,7 +241,7 @@ public class MainActivity extends Activity {
   candidates.sort(Comparator.comparing(File::getPath));
   String[] labels=candidates.stream().map(this::relative).toArray(String[]::new);
   new AlertDialog.Builder(this).setTitle("Main document to compile").setSingleChoiceItems(labels,candidates.indexOf(main),(d,n)->{
-   main=candidates.get(n);remember();d.dismiss();status.setText("Main document: "+relative(main));
+   main=candidates.get(n);markPdfStale();remember();d.dismiss();status.setText("Main document: "+relative(main));
   }).setNegativeButton("Cancel",null).show();
  }
  void collect(File dir,List<File> out){File[] fs=dir.listFiles();if(fs!=null)for(File f:fs){if(f.isDirectory())collect(f,out);else out.add(f);}}
@@ -249,11 +254,12 @@ public class MainActivity extends Activity {
   }).show();
  }
  @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(c!=RESULT_OK||d==null||d.getData()==null)return;
- try{if(r==1){String n=name(d.getData());File next=new File(getFilesDir(),"project-"+UUID.randomUUID());File m;
+ File pendingImport=null;
+ try{if(r==1){String n=name(d.getData());File next=new File(getFilesDir(),"project-"+UUID.randomUUID());pendingImport=next;File m;
  try(InputStream in=getContentResolver().openInputStream(d.getData())){if(in==null)throw new IOException("Cannot read document");if(n.toLowerCase(Locale.ROOT).endsWith(".zip"))m=ProjectArchive.extract(in,next);else{if(!n.toLowerCase(Locale.ROOT).endsWith(".tex"))throw new IOException("Select a .tex or .zip file");if(!next.mkdir())throw new IOException("Cannot create project");m=new File(next,"main.tex");ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[8192];int k;while((k=in.read(buf))!=-1){if(bytes.size()+k>LIMIT)throw new IOException("Source too large");bytes.write(buf,0,k);}Files.write(m.toPath(),bytes.toByteArray());}}
- if(m.length()>LIMIT)throw new IOException("Main source too large");getPreferences(0).edit().putString("name:"+next.getName(),n).apply();switchProject(next,m);status.setText("Project imported locally");
+ if(m.length()>LIMIT)throw new IOException("Main source too large");getPreferences(0).edit().putString("name:"+next.getName(),n).apply();switchProject(next,m);pendingImport=null;status.setText("Project imported locally");
  }else if(r==2){ArrayList<File> list=new ArrayList<>();collect(project,list);try(ZipOutputStream zip=new ZipOutputStream(getContentResolver().openOutputStream(d.getData()))){for(File f:list){zip.putNextEntry(new ZipEntry(relative(f)));Files.copy(f.toPath(),zip);zip.closeEntry();}}status.setText("Project exported");}
  else if(r==4){importAsset(d.getData());}
  else if(r==3){try(OutputStream out=getContentResolver().openOutputStream(d.getData())){if(out==null)throw new IOException("Cannot open export destination");Files.copy(pdfFile().toPath(),out);}status.setText("PDF exported");}
- }catch(Exception e){error(e);}}
+ }catch(Exception e){if(pendingImport!=null&&!pendingImport.equals(project))ProjectArchive.delete(pendingImport);error(e);}}
 }
