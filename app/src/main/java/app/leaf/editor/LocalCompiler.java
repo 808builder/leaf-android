@@ -54,26 +54,56 @@ final class LocalCompiler {
     Uri u=req.getUrl();
     if("https".equals(u.getScheme())&&HOST.equals(u.getHost())&&"GET".equals(req.getMethod())){
      String path=u.getPath();
+     if(path!=null&&path.startsWith("/compiler/texlive/"))return packageFile(path);
      if(path!=null&&path.startsWith("/compiler/")){
       String file=path.substring("/compiler/".length());
       if(file.matches("[A-Za-z0-9_.-]+")&&!file.equals(".")&&!file.equals("..")){
        try{
         String mime=file.endsWith(".js")?"application/javascript":file.endsWith(".wasm")?"application/wasm":file.endsWith(".html")?"text/html":"application/octet-stream";
         Map<String,String> headers=new HashMap<>();
-        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self'; connect-src 'self' https://texlive.swiftlatex.com");
+        headers.put("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self'; connect-src 'self'");
         headers.put("X-Content-Type-Options","nosniff");
         return new WebResourceResponse(mime,file.endsWith(".js")||file.endsWith(".html")?"UTF-8":null,200,"OK",headers,activity.getAssets().open("compiler/"+file));
        }catch(IOException ignored){}
       }
      }
     }
-    if("https".equals(u.getScheme())&&"texlive.swiftlatex.com".equals(u.getHost())&&"GET".equals(req.getMethod()))return null;
     return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
    }
    @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){complete(false,"Compiler WebView stopped.");return true;}
   });
   handler.postDelayed(timeout,180000);
   web.loadUrl("https://"+HOST+"/compiler/index.html");
+ }
+ private WebResourceResponse packageFile(String path){
+  String[] parts=path.split("/");
+  if(parts.length==6&&parts[3].equals("pdftex")&&parts[4].matches("[0-9]+")){
+   String name=parts[5];
+   if(name.matches("[A-Za-z0-9_.+ -]{1,200}")&&!name.equals(".")&&!name.equals("..")){
+    String[] ext;
+    switch(parts[4]){
+     case "3":ext=new String[]{".tfm"};break;
+     case "4":ext=new String[]{".afm"};break;
+     case "6":ext=new String[]{".bib"};break;
+     case "7":ext=new String[]{".bst"};break;
+     case "10":ext=new String[]{".fmt"};break;
+     case "11":ext=new String[]{".map"};break;
+     case "26":ext=new String[]{".tex",".sty",".cls"};break;
+     case "32":ext=new String[]{".pfb",".pfa"};break;
+     case "33":ext=new String[]{".vf"};break;
+     case "44":ext=new String[]{".enc"};break;
+     default:ext=new String[]{};
+    }
+    ArrayList<String> candidates=new ArrayList<>();candidates.add(name);
+    for(String suffix:ext)if(!name.endsWith(suffix))candidates.add(name+suffix);
+    for(String candidate:candidates)try{
+     InputStream stream=activity.getAssets().open("compiler/texlive/"+candidate);
+     Map<String,String> headers=new HashMap<>();headers.put("fileid",candidate);headers.put("Cache-Control","no-store");
+     return new WebResourceResponse("application/octet-stream",null,200,"OK",headers,stream);
+    }catch(IOException ignored){}
+   }
+  }
+  return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
  }
  final class Bridge {
   @JavascriptInterface public String job(){return stopped?"{}":job;}
