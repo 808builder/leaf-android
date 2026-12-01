@@ -26,7 +26,7 @@ final class RuntimePacks {
  }
  private static boolean digestName(String s){return s!=null&&s.matches("[0-9a-f]{64}");}
  private static boolean aliasName(String s){return s.matches("[A-Za-z0-9_.+ -]{1,200}")&&!s.equals(".")&&!s.equals("..");}
- private static boolean ownerName(String s){return "runtime".equals(s)||"fonts".equals(s);}
+ private static boolean ownerName(String s){return "runtime".equals(s)||"fonts".equals(s)||"fonts-extra".equals(s);}
  private static MessageDigest sha(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
  private static String hex(byte[] bytes){char[] alphabet="0123456789abcdef".toCharArray(),out=new char[bytes.length*2];for(int i=0;i<bytes.length;i++){int n=bytes[i]&255;out[2*i]=alphabet[n>>>4];out[2*i+1]=alphabet[n&15];}return new String(out);}
  private static String hash(byte[] data){return hex(sha().digest(data));}
@@ -63,7 +63,7 @@ final class RuntimePacks {
  boolean installed(String owner){return ownerName(owner)&&new File(root,owner+"/index.json").isFile();}
  boolean ready(){return installed("runtime")&&installed("fonts");}
  boolean enabled(){return ready()&&new File(root,"active").isFile();}
- String status(){return "Runtime pack: "+(installed("runtime")?"installed":"missing")+"\nFont pack: "+(installed("fonts")?"installed":"missing")+"\nCompiler: "+(enabled()?"installed packs":"bundled runtime");}
+ String status(){return "Runtime pack: "+(installed("runtime")?"installed":"missing")+"\nFont pack: "+(installed("fonts")?"installed":"missing")+"\nExtended fonts: "+(installed("fonts-extra")?"installed":"not installed")+"\nCompiler: "+(enabled()?"installed packs":"bundled runtime");}
  void setEnabled(boolean enabled)throws IOException{
   synchronized(LOCK){
    File marker=new File(root,"active");
@@ -140,14 +140,15 @@ final class RuntimePacks {
    if(!enabled())return null;
    byte[] bytes=small(new FileInputStream(new File(root,"runtime/index.json")),METADATA_LIMIT);
    require(hash(small(new FileInputStream(new File(root,"fonts/index.json")),METADATA_LIMIT)).equals(trusted),"Font catalog mismatch");
-   return new Snapshot(root,catalog(bytes,trusted));
+   return new Snapshot(root,catalog(bytes,trusted),installed("fonts-extra"));
   }
  }
  static final class Snapshot{
-  final File root;final Map<String,Resource> aliases;
-  Snapshot(File root,Map<String,Resource> aliases){this.root=root;this.aliases=aliases;}
+  final File root;final Map<String,Resource> aliases;final boolean extraFonts;
+  Snapshot(File root,Map<String,Resource> aliases,boolean extraFonts){this.root=root;this.aliases=aliases;this.extraFonts=extraFonts;}
+  String missingPack(String name){Resource r=aliases.get(name);return r!=null&&"fonts-extra".equals(r.owner)&&!extraFonts?r.owner:null;}
   InputStream open(String name)throws IOException{
-   Resource r=aliases.get(name);if(r==null)throw new FileNotFoundException(name);
+   Resource r=aliases.get(name);if(r==null||missingPack(name)!=null)throw new FileNotFoundException(name);
    File f=new File(root,r.owner+"/blobs/"+r.digest);
    if(!f.isFile()||f.length()!=r.size)throw new FileNotFoundException("Missing installed runtime resource: "+name);
    return new FileInputStream(f);

@@ -1,0 +1,86 @@
+name: Reduced default runtime
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/runtime-sizing/split-packs.py'
+      - '.github/workflows/reduced-runtime.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          name: experimental-runtime-packs
+          run-id: 46573974803
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-packs
+      - uses: actions/download-artifact@v4
+        with:
+          name: font-profile
+          run-id: 46576203448
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-profile
+      - uses: actions/download-artifact@v4
+        with:
+          name: modern-format-diagnostics
+          run-id: 46573974803
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-traces
+      - name: Split immutable font catalog into default and optional packs
+        run: python3 experiments/runtime-sizing/split-packs.py /tmp/leaf-packs /tmp/leaf-profile/font-profile.json /tmp/leaf-reduced
+      - name: Retrieve the same pinned compiler
+        run: |
+          mkdir -p /tmp/leaf-engine
+          curl --fail --location --retry 3 'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip' -o /tmp/leaf-engine/engine.zip
+          python3 - <<'PY'
+          import pathlib,zipfile
+          target=pathlib.Path('/tmp/leaf-engine')
+          with zipfile.ZipFile(target/'engine.zip') as z:
+              for item in z.namelist():
+                  name=pathlib.PurePosixPath(item).name
+                  if name in ('swiftlatexpdftex.js','swiftlatexpdftex.wasm'):
+                      (target/name).write_bytes(z.read(item))
+          PY
+      - name: Verify all 12 documents using only the reduced default
+        run: |
+          LEAF_PACK_INDEX=/tmp/leaf-reduced/default/index.json node experiments/modern-format/compatibility.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-reduced/default-tests
+      - name: Verify extended font availability with real compiler
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('experiments/modern-format/compatibility.cjs').read_text()
+          anchor="const cases = ["
+          assert anchor in source
+          source=source.replace(anchor,anchor+r"""
+           ['palatino-fonts','\\documentclass{article}\\usepackage{mathpazo}\\begin{document}Palatino text and $x^2$.\\end{document}'],
+           ['latin-modern','\\documentclass{article}\\usepackage[T1]{fontenc}\\usepackage{lmodern}\\begin{document}Latin Modern font.\\end{document}'],""")
+          Path('/tmp/leaf-extended.cjs').write_text(source)
+          PY
+          LEAF_PACK_INDEX=/tmp/leaf-reduced/complete/index.json node /tmp/leaf-extended.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-reduced/extended-tests
+      - name: Publish only verified split archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: reduced-runtime-packs
+          path: |
+            /tmp/leaf-reduced/*.zip
+            /tmp/leaf-reduced/index.json
+            /tmp/leaf-reduced/pack-summary.json
+      - name: Publish compatibility results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reduced-runtime-diagnostics
+          path: |
+            /tmp/leaf-reduced/pack-summary.json
+            /tmp/leaf-reduced/default-tests/
+            /tmp/leaf-reduced/extended-tests/
+          if-no-files-found: warn

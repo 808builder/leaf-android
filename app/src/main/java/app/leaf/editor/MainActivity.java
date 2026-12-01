@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
   if(compiler!=null||importingPack)return;
   RuntimePacks store=new RuntimePacks(getFilesDir());
   new AlertDialog.Builder(this).setTitle("Offline runtime packs")
-   .setMessage(store.status()+"\n\nImport runtime.zip and fonts.zip from the matching Leaf build. Both are required before activation. The bundled compiler remains available.")
+   .setMessage(store.status()+"\n\nImport runtime.zip and fonts.zip from the matching Leaf build. Both are required before activation. If provided by this build, fonts-extra.zip adds extended fonts. The bundled compiler remains available in full builds.")
    .setPositiveButton("Import pack",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,5);})
    .setNeutralButton(store.enabled()?"Use bundled":"Use packs",(d,w)->{
     try{store.setEnabled(!store.enabled());status.setText(store.enabled()?"Installed runtime enabled":"Bundled runtime enabled");markPdfStale();}catch(Exception e){error(e);}
