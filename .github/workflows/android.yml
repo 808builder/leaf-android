@@ -10,7 +10,7 @@ on:
       - '.github/workflows/android.yml'
 concurrency:
   group: leaf-android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
