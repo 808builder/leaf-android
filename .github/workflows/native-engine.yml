@@ -1,0 +1,74 @@
+name: Native compiler feasibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/native-engine/**'
+      - '.github/workflows/native-engine.yml'
+permissions:
+  contents: read
+jobs:
+  host-bundle-biber:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install candidate Biber and PDF validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends biber poppler-utils fontconfig fonts-dejavu-core
+      - name: Compile unchanged fixtures using upstream bundle and Biber, then offline
+        run: bash experiments/native-engine/host-probe.sh /tmp/leaf-native-host
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-host-diagnostics
+          path: /tmp/leaf-native-host/results/
+          if-no-files-found: warn
+  android-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compilation tools and pinned NDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config autoconf automake libtool libtool-bin bison gperf autoconf-archive curl zip unzip perl
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup show
+      - name: Prepare vcpkg at Tectonic's pinned upstream revision
+        run: |
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg /tmp/leaf-vcpkg
+          git -C /tmp/leaf-vcpkg checkout --detach a62ce77d56ee07513b4b67de1ec2daeaebfae51a
+          /tmp/leaf-vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          echo 'VCPKG_ROOT=/tmp/leaf-vcpkg' >> "$GITHUB_ENV"
+      - name: Cross compile native Android Tectonic executable
+        run: bash experiments/native-engine/android-probe.sh /tmp/leaf-native-android
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke test native executable on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -partition-size 4096
+          script: |
+            adb shell mkdir -p /data/local/tmp/leaf-native
+            adb push /tmp/leaf-native-android/bin/tectonic /data/local/tmp/leaf-native/
+            adb push /tmp/leaf-native-android/bin/libc++_shared.so /data/local/tmp/leaf-native/
+            adb shell chmod 755 /data/local/tmp/leaf-native/tectonic
+            adb shell 'LD_LIBRARY_PATH=/data/local/tmp/leaf-native /data/local/tmp/leaf-native/tectonic -X compile --help' | tee /tmp/leaf-native-android/results/emulator-cli.txt
+            grep -q -- '--only-cached' /tmp/leaf-native-android/results/emulator-cli.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-android-diagnostics
+          path: /tmp/leaf-native-android/results/
+          if-no-files-found: warn

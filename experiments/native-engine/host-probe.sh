@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C.UTF-8
+root="$(realpath -m "$1")"
+mkdir -p "$root"/{bin,project,cache,results}
+cd "$root"
+curl --fail --location --retry 3 --max-time 180 https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.16.9/tectonic-0.16.9-x86_64-unknown-linux-musl.tar.gz -o tectonic.tar.gz
+echo '60b13a0826ae7ad9ce34b4a2df06bff2cfcfa6dda8a915477c0cbb84e1a4a902  tectonic.tar.gz' | sha256sum -c
+tar -xzf tectonic.tar.gz -C bin
+export PATH="$root/bin:$PATH"
+export TECTONIC_CACHE_DIR="$root/cache"
+bundle=https://relay.fullyjustified.net/default_bundle_v33.tar
+biber --version | tee results/biber-version.txt
+tectonic -X compile --help > results/tectonic-cli.txt
+printf '%s\n' "$bundle" > results/bundle-url.txt
+cd project
+cat > base.tex <<'EOF'
+\documentclass{article}
+\usepackage{amsmath}
+\begin{document}
+A reference to Equation \ref{eq:one}.
+\begin{equation}\label{eq:one}x^2=1\end{equation}
+\end{document}
+EOF
+cat > paper.tex <<'EOF'
+\documentclass{article}
+\usepackage{lmodern}
+\usepackage{epsf}
+\usepackage{biblatex}
+\addbibresource{refs.bib}
+\begin{document}
+A citation \cite{leafref}.
+\printbibliography
+\end{document}
+EOF
+cat > refs.bib <<'EOF'
+@article{leafref,author={Author, Alice},title={Bibliography Regression},journal={Journal of Testing},year={2020}}
+EOF
+sha256sum base.tex paper.tex refs.bib > "$root/results/source-before.sha256"
+cat > "$root/compile.sh" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+root="$1"
+mode="$2"
+export TECTONIC_CACHE_DIR="$root/cache"
+export PATH="$root/bin:$PATH"
+cd "$root/$3"
+shift 3
+for name in base paper; do
+ timeout 300 tectonic -X compile --bundle https://relay.fullyjustified.net/default_bundle_v33.tar --keep-logs --keep-intermediates "$@" "$name.tex" 2>&1 | tee "$root/results/$name-$mode.txt"
+ test -s "$name.pdf"
+ pdftotext "$name.pdf" "$root/results/$name-$mode-text.txt"
+done
+test -s paper.bbl
+grep -F 'Bibliography Regression' "$root/results/paper-$mode-text.txt"
+grep -F 'Journal of Testing' "$root/results/paper-$mode-text.txt"
+! grep -Eq 'Citation.*undefined|There were undefined references|Empty bibliography|Please \(re\)run Biber' paper.log
+sha256sum -c "$root/results/source-before.sha256"
+cp paper.bbl "$root/results/paper-$mode.bbl"
+cp paper.log "$root/results/paper-$mode.log"
+EOF
+cd "$root"
+bash compile.sh "$root" online project
+find "$root/cache" -type f -printf '%s %P\n' | sort > results/cache-files.txt
+du -sh "$root/cache" | tee results/cache-size.txt
+mkdir offline-project
+cp project/{base.tex,paper.tex,refs.bib} offline-project/
+sudo unshare --net -- runuser -u "$(id -un)" -- bash "$root/compile.sh" "$root" offline offline-project --only-cached
+echo 'PASS: upstream bundle, real Biber bibliography, fresh compile with networking disabled'
