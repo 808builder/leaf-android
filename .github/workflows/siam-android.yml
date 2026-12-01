@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - 'experiments/siam-android/**'
+      - 'app/src/main/assets/compiler/**'
+      - 'app/src/main/java/**'
+      - 'app/src/androidTest/**'
+      - 'tools/**'
       - '.github/workflows/siam-android.yml'
 concurrency:
   group: leaf-siam-candidate
