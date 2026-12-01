@@ -11,6 +11,7 @@ export PATH="$root/bin:$PATH"
 export TECTONIC_CACHE_DIR="$root/cache"
 bundle=https://relay.fullyjustified.net/default_bundle_v33.tar
 biber --version | tee results/biber-version.txt
+grep -Fx "biber version: 2.17" results/biber-version.txt
 tectonic -X compile --help > results/tectonic-cli.txt
 printf '%s\n' "$bundle" > results/bundle-url.txt
 cd project
@@ -63,7 +64,22 @@ cd "$root"
 bash compile.sh "$root" online project
 find "$root/cache" -type f -printf '%s %P\n' | sort > results/cache-files.txt
 du -sh "$root/cache" | tee results/cache-size.txt
+# Assert the identity recorded by Tectonic on the successful first experiment.
+# This is an observed bundle identifier, not an independently authenticated
+# signature over the individual downloaded files.
+expected=6ffe055852f8faf66c0acbe1a7fb27f87b869a90bad1204f3bf4d9683f597c7c
+test -d "$root/cache/bundles/data/$expected"
+test "$(find "$root/cache/bundles/data" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1
+test "$(find "$root/cache/bundles/hashes" -type f | wc -l)" -eq 1
+grep -Fx "$expected" "$root/cache/bundles/hashes/"*
+printf '%s\n' "$expected" > results/bundle-identity.txt
 mkdir offline-project
 cp project/{base.tex,paper.tex,refs.bib} offline-project/
 sudo unshare --net -- runuser -u "$(id -un)" -- bash "$root/compile.sh" "$root" offline offline-project --only-cached
+# Transport only resource cache and the synthetic test input. Deliberately
+# omit host-native engine format files: Android must generate its own format.
+mkdir -p "$root/android-fixture/cache"
+cp -a "$root/cache/bundles" "$root/android-fixture/cache/"
+cp "$root/project/base.tex" "$root/android-fixture/"
+(cd "$root/android-fixture" && find cache -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum base.tex >> SHA256SUMS)
 echo 'PASS: upstream bundle, real Biber bibliography, fresh compile with networking disabled'

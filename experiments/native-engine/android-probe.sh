@@ -10,6 +10,9 @@ export CC_x86_64_linux_android="$toolchain/x86_64-linux-android26-clang"
 export CXX_x86_64_linux_android="$toolchain/x86_64-linux-android26-clang++"
 export AR_x86_64_linux_android="$toolchain/llvm-ar"
 export CARGO_BUILD_JOBS=2
+mkdir -p "$1/results"
+"$toolchain/x86_64-linux-android26-clang" --version | tee "$1/results/clang-version.txt"
+rustc --version | tee "$1/results/rust-version.txt"
 rustup target add "$target"
 "$VCPKG_ROOT/vcpkg" install --triplet x64-android 'harfbuzz[core,freetype,graphite2,icu,png]' freetype graphite2 icu libpng fontconfig
 cargo install tectonic --version '=0.16.9' --locked --target "$target" --features native-tls-vendored --root "$1"
@@ -19,4 +22,5 @@ file "$1/bin/tectonic" | tee "$1/results/file.txt"
 grep -q 'Advanced Micro Devices X86-64' "$1/results/readelf.txt"
 grep -q '/system/bin/linker64' "$1/results/readelf.txt"
 cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$target/libc++_shared.so" "$1/bin/"
+sha256sum "$1/bin/"* > "$1/results/binary-sha256.txt"
 echo 'PASS: Android-targeted ELF built; execution test still required'
