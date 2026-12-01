@@ -21,7 +21,7 @@ public class RuntimePackAndroidTest {
   Context tests=InstrumentationRegistry.getInstrumentation().getContext();
   RuntimePacks store=new RuntimePacks(app.getFilesDir());
   assertFalse("This must be a clean test install",store.enabled());
-  assertEquals("Test build must not contain a TeX tree",0,app.getAssets().list("compiler/texlive").length);
+  String[] bundled=app.getAssets().list("compiler/texlive");assertTrue("Test build must not contain a TeX tree",bundled==null||bundled.length==0);
   // A random ZIP must fail without publishing a pack.
   ByteArrayOutputStream invalid=new ByteArrayOutputStream();
   try(ZipOutputStream zip=new ZipOutputStream(invalid)){

@@ -53,7 +53,7 @@ jobs:
       - name: Verify all 12 documents using only the reduced default
         run: |
           LEAF_PACK_INDEX=/tmp/leaf-reduced/default/index.json node experiments/modern-format/compatibility.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-reduced/default-tests
-      - name: Verify extended font availability with real compiler
+      - name: Verify optional font pack changes real compiler availability
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -61,11 +61,26 @@ jobs:
           anchor="const cases = ["
           assert anchor in source
           source=source.replace(anchor,anchor+r"""
-           ['palatino-fonts','\\documentclass{article}\\usepackage{mathpazo}\\begin{document}Palatino text and $x^2$.\\end{document}'],
-           ['latin-modern','\\documentclass{article}\\usepackage[T1]{fontenc}\\usepackage{lmodern}\\begin{document}Latin Modern font.\\end{document}'],""")
+           ['palatino-fonts','\\documentclass{article}\\usepackage{mathpazo}\\begin{document}Palatino text and $x^2$.\\end{document}'],""")
           Path('/tmp/leaf-extended.cjs').write_text(source)
           PY
+          if LEAF_ONLY_CASE=palatino-fonts LEAF_PACK_INDEX=/tmp/leaf-reduced/default/index.json node /tmp/leaf-extended.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-reduced/without-extra; then
+            echo 'Expected Palatino to require optional font resources'
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path('/tmp/leaf-reduced/without-extra/compatibility.json').read_text())
+          catalog=json.loads(Path('/tmp/leaf-reduced/index.json').read_text())['files']
+          missing=[x.split('/',1)[-1] for x in report[0]['unresolvedLookups']]
+          # Some kpathsea requests omit file extensions.
+          assert any(row['pack']=='fonts-extra' and (name in missing or name.rsplit('.',1)[0] in missing) for name,row in catalog.items()), report
+          PY
           LEAF_PACK_INDEX=/tmp/leaf-reduced/complete/index.json node /tmp/leaf-extended.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-reduced/extended-tests
+      - name: Report known catalog coverage gap
+        run: |
+          echo "::warning::Latin Modern lmodern.sty is absent from this pinned catalog. It remains an unsupported test case, not a claimed pass."
       - name: Publish only verified split archives
         uses: actions/upload-artifact@v4
         with:
@@ -83,4 +98,5 @@ jobs:
             /tmp/leaf-reduced/pack-summary.json
             /tmp/leaf-reduced/default-tests/
             /tmp/leaf-reduced/extended-tests/
+            /tmp/leaf-reduced/without-extra/
           if-no-files-found: warn

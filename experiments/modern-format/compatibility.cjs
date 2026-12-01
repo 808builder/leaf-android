@@ -97,7 +97,7 @@ const cases = [
  await write('swiftlatexpdftex.fmt',fs.readFileSync(siamPath));
  await write('leafrefs.bib',Buffer.from('@article{leaf,author={Author, A.},title={Example},journal={Journal},year={2020}}'));
  const report=[];
- for(const [name,source] of cases){
+ for(const [name,source] of cases.filter(c=>!process.env.LEAF_ONLY_CASE||c[0]===process.env.LEAF_ONLY_CASE)){
   missing.clear();hits.clear();
   try{
    await write(name+'.tex',Buffer.from(source));
@@ -113,6 +113,6 @@ const cases = [
  }
  fs.writeFileSync(path.join(outPath,'compatibility.json'),JSON.stringify(report,null,2));
  const passed=report.filter(r=>r.status==='pass').length;
- console.log('Compatibility matrix: '+passed+'/'+cases.length+' passed');
- if(passed!==cases.length)process.exitCode=1;
+ console.log('Compatibility matrix: '+passed+'/'+report.length+' passed');
+ if(!report.length||passed!==report.length)process.exitCode=1;
 })().catch(e=>{console.error(e);process.exitCode=1;});
