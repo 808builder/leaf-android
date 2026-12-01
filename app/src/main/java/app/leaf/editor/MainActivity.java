@@ -229,13 +229,62 @@ public class MainActivity extends Activity {
   String pack=missing.keySet().iterator().next();
   List<String> resources=missing.get(pack);
   String names=String.join(", ",resources.subList(0,Math.min(5,resources.size())));
-  new AlertDialog.Builder(this).setTitle("Additional runtime resources requested")
-   .setMessage("TeX requested resources in "+pack+".zip:\n"+names+(resources.size()>5?" …":"")+
+  AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Additional runtime resources requested")
+   .setMessage("TeX requested optional resources:\n"+names+(resources.size()>5?" …":"")+
       "\n\nImport the matching pack or an individual resource archive, and Leaf will retry this project. This may not resolve other compilation errors.")
    .setPositiveButton("Import and retry",(d,w)->{
     requestedPack=pack;retryProject=project;retryMain=main;
     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,6);
-   }).setNeutralButton("View log",(d,w)->showLog()).setNegativeButton("Not now",null).show();
+   }).setNegativeButton("Not now",null);
+  try{
+   PackageRepository repository=PackageRepository.load(this);
+   List<PackageRepository.Package> plan=repository.plan(resources);
+   if(!plan.isEmpty()){
+    dialog.setNeutralButton("Get packages",(d,w)->chooseRepository(repository,plan,project,main));
+   }else dialog.setNeutralButton("View log",(d,w)->showLog());
+  }catch(Exception unavailable){dialog.setNeutralButton("View log",(d,w)->showLog());}
+  dialog.show();
+ }
+ void chooseRepository(PackageRepository repository,List<PackageRepository.Package> plan,File retry,File retryRoot){
+  if(compiler!=null||importingPack)return;
+  EditText address=new EditText(this);address.setSingleLine(true);address.setHint("https://your-repository.example/leaf/");
+  address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+  address.setText(getPreferences(0).getString("packageRepositoryUrl",""));
+  new AlertDialog.Builder(this).setTitle("Retrieve "+PackageRepository.names(plan))
+   .setMessage("Download "+android.text.format.Formatter.formatFileSize(this,PackageRepository.bytes(plan))+" from an HTTPS repository you trust. Only package archive names are requested. No project files are uploaded.")
+   .setView(address).setPositiveButton("Review download",(d,w)->{
+    try{
+     String url=address.getText().toString().trim();
+     PackageRepository.Source transport=PackageRepository.https(url);
+     String host=new java.net.URI(url).getHost();
+     new AlertDialog.Builder(this).setTitle("Download packages?")
+      .setMessage("Source: "+host+"\nPackages: "+PackageRepository.names(plan)+"\nSize: "+android.text.format.Formatter.formatFileSize(this,PackageRepository.bytes(plan))+"\nLeaf verifies archive hashes before installing.")
+      .setPositiveButton("Download and retry",(dd,ww)->{
+       getPreferences(0).edit().putString("packageRepositoryUrl",url).apply();
+       retrievePackages(repository,plan,transport,retry,retryRoot);
+      }).setNegativeButton("Cancel",null).show();
+    }catch(Exception e){error(e);}
+   }).setNegativeButton("Cancel",null).show();
+ }
+ void retrievePackages(PackageRepository repository,List<PackageRepository.Package> plan,PackageRepository.Source transport,File retry,File retryRoot){
+  if(compiler!=null||importingPack||!retry.equals(project)||!retryRoot.equals(main))return;
+  importingPack=true;compileButton.setEnabled(false);editor.setEnabled(false);
+  for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
+  for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
+  status.setText("Downloading and verifying runtime packages…");
+  RuntimePacks store=new RuntimePacks(getFilesDir());File cache=getCacheDir();
+  new Thread(()->{
+   String failure=null;
+   try{repository.install(plan,transport,store,cache);}catch(Exception e){failure=e.getMessage()==null?e.toString():e.getMessage();}
+   final String result=failure;
+   runOnUiThread(()->{
+    if(isDestroyed()||destroying)return;
+    importingPack=false;compileButton.setEnabled(true);unlock();
+    if(result==null&&store.enabled()&&retry.equals(project)&&retryRoot.equals(main)){compile();return;}
+    status.setText(result==null?"Packages installed":"Package retrieval failed");
+    if(result!=null)new AlertDialog.Builder(this).setTitle("Package retrieval failed").setMessage(result).setPositiveButton("OK",null).show();
+   });
+  },"leaf-repository-download").start();
  }
  void installPack(android.net.Uri uri,String expected,File retry,File retryRoot){
   if(compiler!=null||importingPack)return;
