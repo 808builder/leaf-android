@@ -1,0 +1,156 @@
+package app.leaf.editor;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.*;
+import java.util.*;
+import java.util.zip.*;
+import org.json.*;
+
+/** Private, explicitly installed immutable TeX resources. No network access. */
+final class RuntimePacks {
+ static final String RUNTIME="texlive-2021-swiftlatex-20220220";
+ // Trust only the catalog from the successful compatibility experiment.
+ static final String TRUSTED="deadb5f1d54a088062a127a54753f22d9ed4a52112287fea972f3524cca2f424";
+ private static final long MIB=1024L*1024;
+ private static final long ARCHIVE_LIMIT=220*MIB, TOTAL_LIMIT=512*MIB, BLOB_LIMIT=32*MIB;
+ private static final int METADATA_LIMIT=12*1024*1024, ENTRY_LIMIT=45000;
+ private static final Object LOCK=new Object();
+ private final File root;
+ private final String trusted;
+ RuntimePacks(File appFiles){this(appFiles,TRUSTED);}
+ // Separate trust root used only by tests with synthetic fixtures.
+ RuntimePacks(File appFiles,String trusted){
+  if(!digestName(trusted))throw new IllegalArgumentException("Invalid trust root");
+  this.root=new File(new File(appFiles,"tex-runtime-v1"),trusted);this.trusted=trusted;
+ }
+ private static boolean digestName(String s){return s!=null&&s.matches("[0-9a-f]{64}");}
+ private static boolean aliasName(String s){return s.matches("[A-Za-z0-9_.+ -]{1,200}")&&!s.equals(".")&&!s.equals("..");}
+ private static boolean ownerName(String s){return "runtime".equals(s)||"fonts".equals(s);}
+ private static MessageDigest sha(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
+ private static String hex(byte[] bytes){StringBuilder b=new StringBuilder();for(byte x:bytes)b.append(String.format(Locale.ROOT,"%02x",x&255));return b.toString();}
+ private static String hash(byte[] data){return hex(sha().digest(data));}
+ private static void require(boolean ok,String message)throws IOException{if(!ok)throw new IOException(message);}
+ private static void mkdir(File f)throws IOException{require(f.isDirectory()||f.mkdirs(),"Cannot create runtime directory");}
+ private static void remove(File f){File[] children=f.listFiles();if(children!=null)for(File child:children)remove(child);f.delete();}
+ private static byte[] small(InputStream in,int max)throws IOException{
+  try(InputStream input=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+   byte[] buf=new byte[32768];int n;while((n=input.read(buf))!=-1){require(out.size()+n<=max,"Runtime metadata too large");out.write(buf,0,n);}return out.toByteArray();
+  }
+ }
+ private static byte[] entry(ZipFile z,String name)throws IOException{
+  ZipEntry e=z.getEntry(name);require(e!=null&&!e.isDirectory(),"Missing "+name);return small(z.getInputStream(e),METADATA_LIMIT);
+ }
+ private static final class Resource{
+  final String digest,owner;final long size;
+  Resource(String digest,String owner,long size){this.digest=digest;this.owner=owner;this.size=size;}
+ }
+ private static Map<String,Resource> catalog(byte[] data,String expected)throws Exception{
+  require(hash(data).equals(expected),"Untrusted runtime catalog; use the matching Leaf pack");
+  JSONObject c=new JSONObject(new String(data,StandardCharsets.UTF_8));
+  require(c.getInt("schema")==1&&RUNTIME.equals(c.getString("runtime")),"Incompatible runtime version");
+  JSONObject files=c.getJSONObject("files");require(files.length()>0&&files.length()<=ENTRY_LIMIT,"Invalid catalog size");
+  Map<String,Resource> out=new HashMap<>();
+  Iterator<String> names=files.keys();
+  while(names.hasNext()){
+   String name=names.next();JSONObject row=files.getJSONObject(name);
+   String digest=row.getString("sha256"),owner=row.getString("pack");long size=row.getLong("size");
+   require(aliasName(name)&&digestName(digest)&&ownerName(owner)&&size>=0&&size<=BLOB_LIMIT,"Invalid catalog resource");
+   out.put(name,new Resource(digest,owner,size));
+  }
+  return Collections.unmodifiableMap(out);
+ }
+ boolean installed(String owner){return ownerName(owner)&&new File(root,owner+"/index.json").isFile();}
+ boolean ready(){return installed("runtime")&&installed("fonts");}
+ boolean enabled(){return ready()&&new File(root,"active").isFile();}
+ String status(){return "Runtime pack: "+(installed("runtime")?"installed":"missing")+"\nFont pack: "+(installed("fonts")?"installed":"missing")+"\nCompiler: "+(enabled()?"installed packs":"bundled runtime");}
+ void setEnabled(boolean enabled)throws IOException{
+  synchronized(LOCK){
+   File marker=new File(root,"active");
+   if(enabled){require(ready(),"Install both matching packs first");mkdir(root);Files.write(marker.toPath(),new byte[]{1});}
+   else if(marker.exists())require(marker.delete(),"Cannot disable runtime");
+  }
+ }
+ String install(InputStream source)throws Exception{
+  synchronized(LOCK){
+   mkdir(root);
+   File staging=new File(root,"staging-"+UUID.randomUUID());mkdir(staging);
+   try{
+    File archive=new File(staging,"incoming.zip");
+    try(OutputStream out=new BufferedOutputStream(new FileOutputStream(archive))){
+     byte[] buf=new byte[65536];long total=0;int n;
+     while((n=source.read(buf))!=-1){total+=n;require(total<=ARCHIVE_LIMIT,"Runtime archive exceeds size limit");out.write(buf,0,n);}
+    }
+    try(ZipFile z=new ZipFile(archive)){
+     require(z.size()<=ENTRY_LIMIT,"Too many archive entries");
+     byte[] index=entry(z,"index.json");
+     Map<String,Resource> aliases=catalog(index,trusted);
+     JSONObject manifest=new JSONObject(new String(entry(z,"manifest.json"),StandardCharsets.UTF_8));
+     String owner=manifest.getString("pack");
+     require(manifest.getInt("schema")==1&&ownerName(owner)&&trusted.equals(manifest.getString("catalog_sha256")),"Incompatible pack manifest");
+     Map<String,Long> expected=new HashMap<>();
+     for(Resource row:aliases.values())if(owner.equals(row.owner)){
+      Long prev=expected.put(row.digest,row.size);require(prev==null||prev==row.size,"Inconsistent blob length");
+     }
+     JSONObject declared=manifest.getJSONObject("blobs");require(declared.length()==expected.size(),"Incomplete blob manifest");
+     long total=0;
+     for(Map.Entry<String,Long> row:expected.entrySet()){
+      require(declared.has(row.getKey())&&declared.getLong(row.getKey())==row.getValue(),"Wrong blob declaration");
+      total+=row.getValue();require(total<=TOTAL_LIMIT,"Runtime pack exceeds size limit");
+     }
+     Set<String> seen=new HashSet<>();Enumeration<? extends ZipEntry> es=z.entries();
+     while(es.hasMoreElements()){
+      ZipEntry e=es.nextElement();String name=e.getName();
+      require(seen.add(name)&&!e.isDirectory(),"Duplicate or directory archive entry");
+      boolean allowed=name.equals("index.json")||name.equals("manifest.json")||
+        (name.startsWith("blobs/")&&expected.containsKey(name.substring(6)))||
+        name.matches("notices/[A-Za-z0-9_.+-]{1,180}copyright\\.txt");
+      require(allowed,"Unexpected runtime archive entry: "+name);
+     }
+     File dest=new File(root,owner);
+     if(installed(owner))return owner+" pack already installed";
+     require(!dest.exists(),"Incomplete installed pack; remove it before retrying");
+     File unpack=new File(staging,"unpack"),blobs=new File(unpack,"blobs");mkdir(blobs);
+     byte[] buf=new byte[65536];
+     for(Map.Entry<String,Long> row:expected.entrySet()){
+      String digest=row.getKey();long size=row.getValue();ZipEntry e=z.getEntry("blobs/"+digest);
+      require(e!=null&&e.getSize()==size,"Missing or wrong-sized blob");
+      MessageDigest md=sha();long count=0;
+      try(InputStream in=z.getInputStream(e);OutputStream out=new BufferedOutputStream(new FileOutputStream(new File(blobs,digest)))){
+       int n;while((n=in.read(buf))!=-1){count+=n;require(count<=size,"Oversized runtime resource");md.update(buf,0,n);out.write(buf,0,n);}
+      }
+      require(count==size&&digest.equals(hex(md.digest())),"Runtime resource checksum mismatch");
+     }
+     File notices=new File(unpack,"notices");mkdir(notices);long noticeBytes=0;
+     for(String name:seen)if(name.startsWith("notices/")){
+      byte[] data=small(z.getInputStream(z.getEntry(name)),1024*1024);
+      noticeBytes+=data.length;require(noticeBytes<=16*MIB,"Too much license metadata");
+      Files.write(new File(notices,name.substring(8)).toPath(),data);
+     }
+     Files.write(new File(unpack,"index.json").toPath(),index);
+     Files.write(new File(unpack,"manifest.json").toPath(),entry(z,"manifest.json"));
+     Files.move(unpack.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
+     return owner+" pack installed";
+    }
+   }finally{remove(staging);}
+  }
+ }
+ Snapshot snapshot()throws Exception{
+  synchronized(LOCK){
+   if(!enabled())return null;
+   byte[] bytes=small(new FileInputStream(new File(root,"runtime/index.json")),METADATA_LIMIT);
+   require(hash(small(new FileInputStream(new File(root,"fonts/index.json")),METADATA_LIMIT)).equals(trusted),"Font catalog mismatch");
+   return new Snapshot(root,catalog(bytes,trusted));
+  }
+ }
+ static final class Snapshot{
+  final File root;final Map<String,Resource> aliases;
+  Snapshot(File root,Map<String,Resource> aliases){this.root=root;this.aliases=aliases;}
+  InputStream open(String name)throws IOException{
+   Resource r=aliases.get(name);if(r==null)throw new FileNotFoundException(name);
+   File f=new File(root,r.owner+"/blobs/"+r.digest);
+   if(!f.isFile()||f.length()!=r.size)throw new FileNotFoundException("Missing installed runtime resource: "+name);
+   return new FileInputStream(f);
+  }
+ }
+}

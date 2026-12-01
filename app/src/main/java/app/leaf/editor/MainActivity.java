@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
  title=new TextView(this);title.setTextSize(22);title.setTypeface(Typeface.DEFAULT_BOLD);title.setTextColor(0xff20372b);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(title);
  filename=new TextView(this);filename.setTextSize(12);filename.setTextColor(0xff52665a);filename.setSingleLine(true);filename.setEllipsize(android.text.TextUtils.TruncateAt.START);root.addView(filename);
  bar=new LinearLayout(this);root.addView(bar);
- button(bar,"Projects",()->library());button(bar,"Import",()->pick());button(bar,"Files",()->files());button(bar,"Export",()->export());
+ button(bar,"Projects",()->library());button(bar,"Import",()->pick());button(bar,"Files",()->files());button(bar,"Export",()->export());button(bar,"Packs",()->packs());
  editor=new EditText(this);editor.setTypeface(Typeface.MONOSPACE);editor.setTextSize(15);editor.setGravity(Gravity.TOP);editor.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
  editor.setTypeface(Typeface.MONOSPACE);editor.setTextColor(0xff202b25);editor.setBackgroundColor(0xfffafbf8);editor.setPadding(dp(10),dp(10),dp(10),dp(10));
  editor.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -67,7 +67,9 @@ public class MainActivity extends Activity {
  void refreshStatus(){if(project==null)return;status.setText(!pdfFile().isFile()?"Saved locally • compile to typeset":getPreferences(0).getBoolean("stale:"+project.getName(),false)?"Saved locally • PDF is from an earlier revision":"Saved locally • PDF up to date");}
  void showEditor(){pdfPane.rememberPosition();pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);navigation.setVisibility(View.VISIBLE);pdfMode=false;updateTabs();}
  void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{if(!save())return;editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);navigation.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);pdfMode=true;updateTabs();pdfPane.open(pdfFile());((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){showEditor();error(e);}}
+ boolean importingPack;
  void compile(){
+  if(importingPack)return;
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
   try{
@@ -148,7 +150,7 @@ public class MainActivity extends Activity {
    status.setText("Compilation log copied");
    Toast.makeText(this,"Full log copied",Toast.LENGTH_SHORT).show();
   });
-  if(contents.startsWith("Leaf compiler: FAILED"))scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+  if(contents.contains("Leaf compiler: FAILED"))scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
  }
 
  void showDiagnostics(){
@@ -207,6 +209,34 @@ public class MainActivity extends Activity {
   project=dir;main=root;
   try{open(last);}catch(IOException|RuntimeException e){project=previousProject;main=previousMain;source=previousSource;throw e;}
   pdfPane.close();showEditor();remember();compileLog="";
+ }
+ void packs(){
+  if(compiler!=null||importingPack)return;
+  RuntimePacks store=new RuntimePacks(getFilesDir());
+  new AlertDialog.Builder(this).setTitle("Offline runtime packs")
+   .setMessage(store.status()+"\n\nImport runtime.zip and fonts.zip from the matching Leaf build. Both are required before activation. The bundled compiler remains available.")
+   .setPositiveButton("Import pack",(d,w)->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,5);})
+   .setNeutralButton(store.enabled()?"Use bundled":"Use packs",(d,w)->{
+    try{store.setEnabled(!store.enabled());status.setText(store.enabled()?"Installed runtime enabled":"Bundled runtime enabled");markPdfStale();}catch(Exception e){error(e);}
+   }).setNegativeButton("Close",null).show();
+ }
+ void installPack(android.net.Uri uri){
+  if(compiler!=null||importingPack)return;
+  importingPack=true;compileButton.setEnabled(false);
+  for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
+  status.setText("Verifying and installing runtime pack…");
+  final android.content.ContentResolver resolver=getApplicationContext().getContentResolver();
+  final RuntimePacks store=new RuntimePacks(getFilesDir());
+  new Thread(()->{
+   String message;
+   try(InputStream in=resolver.openInputStream(uri)){
+    if(in==null)throw new IOException("Cannot read runtime pack");
+    message=store.install(in)+(store.ready()?" • both packs ready; enable in Packs":" • import the other pack");
+   }catch(Exception e){message="Pack installation failed: "+e.getMessage();}
+   final String result=message;
+   runOnUiThread(()->{if(isDestroyed())return;importingPack=false;compileButton.setEnabled(true);
+    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);status.setText(result);new AlertDialog.Builder(this).setTitle("Runtime packs").setMessage(result).setPositiveButton("OK",null).show();});
+  },"leaf-pack-import").start();
  }
  void pick(){if(compiler!=null||!save())return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);}
  String name(android.net.Uri u){try(Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int idx=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(idx>=0)return c.getString(idx);}}return "main.tex";}
@@ -278,6 +308,7 @@ public class MainActivity extends Activity {
   }).show();
  }
  @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(c!=RESULT_OK||d==null||d.getData()==null)return;
+ if(r==5){installPack(d.getData());return;}
  File pendingImport=null;
  try{if(r==1){String n=name(d.getData());File next=new File(getFilesDir(),"project-"+UUID.randomUUID());pendingImport=next;File m;
  try(InputStream in=getContentResolver().openInputStream(d.getData())){if(in==null)throw new IOException("Cannot read document");if(n.toLowerCase(Locale.ROOT).endsWith(".zip"))m=ProjectArchive.extract(in,next);else{if(!n.toLowerCase(Locale.ROOT).endsWith(".tex"))throw new IOException("Select a .tex or .zip file");if(!next.mkdir())throw new IOException("Cannot create project");m=new File(next,"main.tex");ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[8192];int k;while((k=in.read(buf))!=-1){if(bytes.size()+k>LIMIT)throw new IOException("Source too large");bytes.write(buf,0,k);}Files.write(m.toPath(),bytes.toByteArray());}}

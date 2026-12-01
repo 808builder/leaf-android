@@ -19,6 +19,7 @@ final class LocalCompiler {
  private final Callback callback;
  private final List<File> files=new ArrayList<>();
  private final String job;
+ private final RuntimePacks.Snapshot runtime;
  private WebView web;
  private FileOutputStream stream;
  private long written;
@@ -27,6 +28,7 @@ final class LocalCompiler {
 
  LocalCompiler(Activity a,File project,File main,File output,Callback callback)throws Exception {
   this.activity=a;this.project=project;this.output=output;this.callback=callback;
+  runtime=new RuntimePacks(a.getFilesDir()).snapshot();
   temp=new File(output.getParentFile(),"compile-"+UUID.randomUUID()+".tmp");
   collect(project);
   // Finder/ZIP metadata must not change the effective LaTeX working directory.
@@ -128,7 +130,7 @@ final class LocalCompiler {
     candidates.add(name);
     if(name.contains("."))for(String suffix:ext)if(!name.endsWith(suffix))candidates.add(name+suffix);
     for(String candidate:candidates)try{
-     InputStream stream=activity.getAssets().open("compiler/texlive/"+candidate);
+     InputStream stream=runtime==null?activity.getAssets().open("compiler/texlive/"+candidate):runtime.open(candidate);
      Map<String,String> headers=new HashMap<>();headers.put("fileid",candidate);headers.put("Cache-Control","no-store");
      return new WebResourceResponse("application/octet-stream",null,200,"OK",headers,stream);
     }catch(IOException ignored){}
@@ -167,6 +169,6 @@ final class LocalCompiler {
     java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
    }
   }catch(Exception e){ok=false;log=e.toString();}
-  temp.delete();callback.done(ok?output:null,ok?log:figureDiagnostics(log));
+  temp.delete();callback.done(ok?output:null,(runtime==null?"Runtime: bundled\n":"Runtime: installed packs\n")+(ok?log:figureDiagnostics(log)));
  }
 }
