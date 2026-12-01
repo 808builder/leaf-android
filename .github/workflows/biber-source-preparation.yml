@@ -1,0 +1,71 @@
+name: Biber source preparation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/biber-port/**'
+      - '.github/workflows/biber-source-preparation.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source-inventory:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-host-diagnostics
+          run-id: 46723514085
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-biber-trace
+      - name: Prepare same host package set and authenticated source indexes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends biber poppler-utils fontconfig fonts-dejavu-core
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          # Ubuntu 22.04 hosted runners use conventional .list apt sources.
+          files=[Path('/etc/apt/sources.list'),*Path('/etc/apt/sources.list.d').glob('*.list')]
+          rows=[]
+          for f in files:
+              if not f.is_file():continue
+              for line in f.read_text().splitlines():
+                  line=line.strip()
+                  if line.startswith('deb ') and ('jammy' in line) and ('ubuntu' in line):
+                      rows.append('deb-src '+line[4:])
+          assert rows, 'No matching Ubuntu source indexes'
+          Path('/etc/apt/sources.list.d/leaf-biber-sources.list').write_text('\n'.join(sorted(set(rows)))+'\n')
+          PY
+          sudo apt-get update
+      - name: Resolve traced modules to exact Debian source packages
+        run: |
+          python3 experiments/biber-port/source-plan.py /tmp/leaf-biber-trace /tmp/leaf-biber-plan
+      - name: Download verified source packages without installing or executing them
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/leaf-biber-plan/sources
+          while IFS=$'\t' read -r name version; do
+            mkdir -p "/tmp/leaf-biber-plan/sources/$name"
+            (cd "/tmp/leaf-biber-plan/sources/$name" && apt-get source --download-only --only-source "$name=$version")
+            test "$(find "/tmp/leaf-biber-plan/sources/$name" -maxdepth 1 -name '*.dsc' | wc -l)" -eq 1
+          done < /tmp/leaf-biber-plan/native-source-lock.tsv
+          cd /tmp/leaf-biber-plan/sources
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > ../source-sha256.txt
+          sha256sum -c ../source-sha256.txt
+          du -sh .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: biber-source-plan
+          path: |
+            /tmp/leaf-biber-plan/*.json
+            /tmp/leaf-biber-plan/*.tsv
+            /tmp/leaf-biber-plan/*.txt
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biber-verified-source-archives
+          path: /tmp/leaf-biber-plan/sources/
+          if-no-files-found: error
