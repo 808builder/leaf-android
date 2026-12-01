@@ -17,10 +17,11 @@ public class MainActivity extends Activity {
  final int LIMIT=4*1024*1024;
  final Handler editHandler=new Handler(Looper.getMainLooper());
  boolean dirty=false;
+ RevisionStore revisions;
  final Runnable autosave=()->{if(dirty&&compiler==null&&save())status.setText("Saved locally • compile to update PDF");};
  final Runnable recolor=()->SourceColors.apply(editor.getText());
  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
- @Override public void onCreate(Bundle b){super.onCreate(b);
+ @Override public void onCreate(Bundle b){super.onCreate(b);revisions=new RevisionStore(getFilesDir());
  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.setBackgroundColor(0xffe8efe7);
  root.setOnApplyWindowInsetsListener((v,i)->{
   v.setPadding(dp(12)+i.getSystemWindowInsetLeft(),dp(8)+i.getSystemWindowInsetTop(),dp(12)+i.getSystemWindowInsetRight(),dp(8)+i.getSystemWindowInsetBottom());return i.consumeSystemWindowInsets();});
@@ -41,7 +42,7 @@ public class MainActivity extends Activity {
   }
  });
  LinearLayout navigation=new LinearLayout(this);root.addView(navigation);
- button(navigation,"Find",()->findText());button(navigation,"Outline",()->outline());
+ button(navigation,"Find",()->findText());button(navigation,"Outline",()->outline());button(navigation,"History",()->history());
  keys=new LinearLayout(this);root.addView(keys);for(String k:new String[]{"\\","{","}","$","_","^","&"})button(keys,k,()->{int a=Math.max(0,editor.getSelectionStart()),z=Math.max(0,editor.getSelectionEnd());editor.getText().replace(Math.min(a,z),Math.max(a,z),k);});
  pdfPane=new PdfPane(this);root.addView(pdfPane,new LinearLayout.LayoutParams(-1,0,1));pdfPane.setVisibility(View.GONE);
  LinearLayout tools=new LinearLayout(this);root.addView(tools);
@@ -57,7 +58,7 @@ public class MainActivity extends Activity {
  void open(File f)throws IOException{if(f.length()>LIMIT)throw new IOException("Source file exceeds editor limit");String s=new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8);editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);source=f;loading=true;
  try{editor.setText(s);SourceColors.apply(editor.getText());dirty=false;}finally{loading=false;}
  editor.setSelection(Math.min(s.length(),Math.max(0,getPreferences(0).getInt("cursor:"+project.getName()+":"+relative(f),0))));title.setText("leaf. / "+relative(f));getPreferences(0).edit().putString("last:"+project.getName(),relative(f)).apply();}
- boolean save(){editHandler.removeCallbacks(autosave);if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();if(!dirty)return true;try{File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}dirty=false;return true;}catch(Exception e){error(e);return false;}}
+ boolean save(){editHandler.removeCallbacks(autosave);if(source==null||compiler!=null)return true;getPreferences(0).edit().putInt("cursor:"+project.getName()+":"+relative(source),Math.max(0,editor.getSelectionStart())).apply();if(!dirty)return true;try{revisions.checkpoint(project.getName(),relative(source),source,false);File tmp=new File(source.getParentFile(),".leaf-save-"+UUID.randomUUID());Files.write(tmp.toPath(),editor.getText().toString().getBytes(StandardCharsets.UTF_8));try{Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}finally{tmp.delete();}dirty=false;return true;}catch(Exception e){error(e);return false;}}
  File pdfFile(){return new File(getFilesDir(),project.getName()+".pdf");}
  void showEditor(){pdfPane.rememberPosition();pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);}
  void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{if(!save())return;editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);pdfPane.open(pdfFile());((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){showEditor();error(e);}}
@@ -65,6 +66,7 @@ public class MainActivity extends Activity {
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
   try{
+   if(source!=null)revisions.checkpoint(project.getName(),relative(source),source,true);
    editor.setEnabled(false);keys.setEnabled(false);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
    compileButton.setText("Cancel");status.setText("Compiling locally…");
@@ -78,6 +80,26 @@ public class MainActivity extends Activity {
  void unlock(){editor.setEnabled(true);keys.setEnabled(true);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(true);for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);compileButton.setText("Compile");}
  @Override protected void onDestroy(){editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.close();super.onDestroy();}
  @Override protected void onPause(){save();pdfPane.rememberPosition();super.onPause();}
+ void history(){
+  if(compiler!=null||source==null||!save())return;showEditor();
+  try{
+   final File active=source;final String projectName=project.getName(),path=relative(active);
+   List<File> list=revisions.list(projectName,path);
+   if(list.isEmpty()){status.setText("No earlier revisions of this file yet");return;}
+   String[] labels=list.stream().map(f->java.text.DateFormat.getDateTimeInstance().format(new Date(f.lastModified()))+" • "+f.length()+" bytes").toArray(String[]::new);
+   new AlertDialog.Builder(this).setTitle("Local history · "+active.getName()).setItems(labels,(d,n)->{
+    try{
+     String old=new String(Files.readAllBytes(list.get(n).toPath()),StandardCharsets.UTF_8);
+     ScrollView scroll=new ScrollView(this);TextView preview=new TextView(this);preview.setTypeface(Typeface.MONOSPACE);preview.setTextIsSelectable(true);preview.setPadding(dp(12),dp(12),dp(12),dp(12));preview.setText(old);scroll.addView(preview);
+     new AlertDialog.Builder(this).setTitle("Preview revision").setView(scroll).setPositiveButton("Restore",(dialog,w)->{
+      if(!active.equals(source)||!save())return;
+      try{revisions.checkpoint(projectName,path,active,true);editor.setText(old);editor.setSelection(0);if(save())status.setText("Revision restored • compile to update PDF");}
+      catch(IOException e){error(e);}
+     }).setNegativeButton("Keep current",null).show();
+    }catch(IOException e){error(e);}
+   }).setPositiveButton("Close",null).show();
+  }catch(IOException e){error(e);}
+ }
  void findText(){
   if(compiler!=null||source==null)return;showEditor();
   EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Text or LaTeX command");
