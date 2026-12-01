@@ -20,7 +20,13 @@ final class LocalCompiler {
  private final List<File> files=new ArrayList<>();
  private final String job;
  private final RuntimePacks.Snapshot runtime;
- private final Set<String> missingOptional=Collections.synchronizedSet(new TreeSet<>());
+ private final Map<String,Set<String>> missingByPack=new TreeMap<>();
+ private boolean texFailed;
+ Map<String,List<String>> missingPacks(){
+  Map<String,List<String>> result=new TreeMap<>();
+  synchronized(missingByPack){if(texFailed)for(Map.Entry<String,Set<String>> e:missingByPack.entrySet())result.put(e.getKey(),new ArrayList<>(e.getValue()));}
+  return result;
+ }
  private WebView web;
  private FileOutputStream stream;
  private long written;
@@ -134,7 +140,13 @@ final class LocalCompiler {
      InputStream stream=runtime==null?activity.getAssets().open("compiler/texlive/"+candidate):runtime.open(candidate);
      Map<String,String> headers=new HashMap<>();headers.put("fileid",candidate);headers.put("Cache-Control","no-store");
      return new WebResourceResponse("application/octet-stream",null,200,"OK",headers,stream);
-    }catch(IOException ignored){if(runtime!=null&&runtime.missingPack(candidate)!=null&&missingOptional.size()<200)missingOptional.add(candidate);}
+    }catch(IOException ignored){
+     String owner=runtime==null?null:runtime.missingPack(candidate);
+     if(owner!=null)synchronized(missingByPack){
+      Set<String> names=missingByPack.computeIfAbsent(owner,k->new TreeSet<>());
+      if(names.size()<200)names.add(candidate);
+     }
+    }
    }
   }
   return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
@@ -170,7 +182,12 @@ final class LocalCompiler {
     java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING,java.nio.file.StandardCopyOption.ATOMIC_MOVE);
    }
   }catch(Exception e){ok=false;log=e.toString();}
-  if(!ok&&!missingOptional.isEmpty()){synchronized(missingOptional){log+="\n\nOptional font resources requested: "+String.join(", ",missingOptional)+"\nInstall fonts-extra.zip from the matching runtime catalog and compile again.\n";}}
+  synchronized(missingByPack){
+   texFailed=!ok&&log!=null&&log.contains("Leaf compiler: FAILED");
+   if(texFailed)for(Map.Entry<String,Set<String>> entry:missingByPack.entrySet()){
+    log+="\n\nOptional font resources requested: "+String.join(", ",entry.getValue())+"\nInstall "+entry.getKey()+".zip from the matching runtime catalog and compile again.\n";
+   }
+  }
   temp.delete();callback.done(ok?output:null,(runtime==null?"Runtime: bundled\n":"Runtime: installed packs\n")+(ok?log:figureDiagnostics(log)));
  }
 }

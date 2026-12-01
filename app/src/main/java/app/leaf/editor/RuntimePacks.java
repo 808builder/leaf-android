@@ -71,7 +71,9 @@ final class RuntimePacks {
    else if(marker.exists())require(marker.delete(),"Cannot disable runtime");
   }
  }
- String install(InputStream source)throws Exception{
+ String install(InputStream source)throws Exception{return install(source,null);}
+ String install(InputStream source,String requestedOwner)throws Exception{
+  require(requestedOwner==null||ownerName(requestedOwner),"Invalid requested pack");
   synchronized(LOCK){
    mkdir(root);
    File staging=new File(root,"staging-"+UUID.randomUUID());mkdir(staging);
@@ -88,6 +90,7 @@ final class RuntimePacks {
      JSONObject manifest=new JSONObject(new String(entry(z,"manifest.json"),StandardCharsets.UTF_8));
      String owner=manifest.getString("pack");
      require(manifest.getInt("schema")==1&&ownerName(owner)&&trusted.equals(manifest.getString("catalog_sha256")),"Incompatible pack manifest");
+     require(requestedOwner==null||requestedOwner.equals(owner),"Select "+requestedOwner+".zip, not "+owner+".zip");
      Map<String,Long> expected=new HashMap<>();
      for(Resource row:aliases.values())if(owner.equals(row.owner)){
       Long prev=expected.put(row.digest,row.size);require(prev==null||prev==row.size,"Inconsistent blob length");

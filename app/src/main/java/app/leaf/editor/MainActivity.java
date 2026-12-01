@@ -68,6 +68,9 @@ public class MainActivity extends Activity {
  void showEditor(){pdfPane.rememberPosition();pdfPane.setVisibility(View.GONE);editor.setVisibility(View.VISIBLE);keys.setVisibility(View.VISIBLE);navigation.setVisibility(View.VISIBLE);pdfMode=false;updateTabs();}
  void showPdf(){if(project==null||!pdfFile().isFile()){status.setText("Compile a document first.");return;}try{if(!save())return;editor.setVisibility(View.GONE);keys.setVisibility(View.GONE);navigation.setVisibility(View.GONE);pdfPane.setVisibility(View.VISIBLE);pdfMode=true;updateTabs();pdfPane.open(pdfFile());((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(editor.getWindowToken(),0);}catch(Exception e){showEditor();error(e);}}
  boolean importingPack;
+ String requestedPack;
+ File retryProject,retryMain;
+ boolean destroying;
  void compile(){
   if(importingPack)return;
   if(compiler!=null){compiler.cancel();return;}
@@ -78,14 +81,16 @@ public class MainActivity extends Activity {
    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
    compileButton.setText("Cancel");status.setText("Compiling locally…");
    compiler=new LocalCompiler(this,project,main,pdfFile(),(pdf,log)->{
+    Map<String,List<String>> missing=compiler==null?Collections.emptyMap():compiler.missingPacks();
     compiler=null;compileLog=log;unlock();
-    if(pdf!=null){getPreferences(0).edit().putBoolean("stale:"+project.getName(),false).apply();status.setText("Compilation successful");showPdf();}else status.setText("Compilation failed • view Log. Previous PDF retained.");
+    if(destroying||isFinishing())return;
+    if(pdf!=null){getPreferences(0).edit().putBoolean("stale:"+project.getName(),false).apply();status.setText("Compilation successful");showPdf();}else {status.setText("Compilation failed • view Log. Previous PDF retained.");if(!missing.isEmpty())offerMissingPack(missing);}
    });
    compiler.start();
   }catch(Exception e){if(compiler!=null)compiler.cancel();compiler=null;unlock();error(e);}
  }
  void unlock(){editor.setEnabled(true);keys.setEnabled(true);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(true);for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);compileButton.setText("Compile");}
- @Override protected void onDestroy(){editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.dispose();super.onDestroy();}
+ @Override protected void onDestroy(){destroying=true;editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.dispose();super.onDestroy();}
  @Override protected void onPause(){save();pdfPane.rememberPosition();super.onPause();}
  void history(){
   if(compiler!=null||source==null||!save())return;showEditor();
@@ -220,22 +225,40 @@ public class MainActivity extends Activity {
     try{store.setEnabled(!store.enabled());status.setText(store.enabled()?"Installed runtime enabled":"Bundled runtime enabled");markPdfStale();}catch(Exception e){error(e);}
    }).setNegativeButton("Close",null).show();
  }
- void installPack(android.net.Uri uri){
+ void offerMissingPack(Map<String,List<String>> missing){
+  String pack=missing.keySet().iterator().next();
+  List<String> resources=missing.get(pack);
+  String names=String.join(", ",resources.subList(0,Math.min(5,resources.size())));
+  new AlertDialog.Builder(this).setTitle("Additional runtime resources requested")
+   .setMessage("TeX requested resources in "+pack+".zip:\n"+names+(resources.size()>5?" …":"")+
+      "\n\nImport the matching pack and Leaf will retry this project. This may not resolve other compilation errors.")
+   .setPositiveButton("Import and retry",(d,w)->{
+    requestedPack=pack;retryProject=project;retryMain=main;
+    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,6);
+   }).setNeutralButton("View log",(d,w)->showLog()).setNegativeButton("Not now",null).show();
+ }
+ void installPack(android.net.Uri uri,String expected,File retry,File retryRoot){
   if(compiler!=null||importingPack)return;
-  importingPack=true;compileButton.setEnabled(false);
+  importingPack=true;compileButton.setEnabled(false);editor.setEnabled(false);
+  for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
   for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
   status.setText("Verifying and installing runtime pack…");
   final android.content.ContentResolver resolver=getApplicationContext().getContentResolver();
   final RuntimePacks store=new RuntimePacks(getFilesDir());
   new Thread(()->{
-   String message;
+   String message;boolean success=false;
    try(InputStream in=resolver.openInputStream(uri)){
     if(in==null)throw new IOException("Cannot read runtime pack");
-    message=store.install(in)+(store.ready()?" • both packs ready; enable in Packs":" • import the other pack");
+    message=store.install(in,expected)+(store.enabled()?" • runtime active":store.ready()?" • both packs ready; enable in Packs":" • import the other pack");
+    success=true;
    }catch(Exception e){message="Pack installation failed: "+e.getMessage();}
-   final String result=message;
-   runOnUiThread(()->{if(isDestroyed())return;importingPack=false;compileButton.setEnabled(true);
-    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);status.setText(result);new AlertDialog.Builder(this).setTitle("Runtime packs").setMessage(result).setPositiveButton("OK",null).show();});
+   final String result=message;final boolean installed=success;
+   runOnUiThread(()->{if(isDestroyed()||destroying)return;importingPack=false;compileButton.setEnabled(true);unlock();status.setText(result);
+    if(installed&&expected!=null&&store.enabled()&&retry!=null&&retry.equals(project)&&retryRoot!=null&&retryRoot.equals(main)){
+     compile();return;
+    }
+    new AlertDialog.Builder(this).setTitle("Runtime packs").setMessage(result).setPositiveButton("OK",null).show();
+   });
   },"leaf-pack-import").start();
  }
  void pick(){if(compiler!=null||!save())return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);}
@@ -307,8 +330,14 @@ public class MainActivity extends Activity {
    i.putExtra(Intent.EXTRA_TITLE,n==0?"leaf-project.zip":"leaf-document.pdf");startActivityForResult(i,n==0?2:3);
   }).show();
  }
- @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(c!=RESULT_OK||d==null||d.getData()==null)return;
- if(r==5){installPack(d.getData());return;}
+ @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);
+ if(r==6){
+  String expected=requestedPack;File retry=retryProject,retryRoot=retryMain;requestedPack=null;retryProject=null;retryMain=null;
+  if(c==RESULT_OK&&d!=null&&d.getData()!=null&&expected!=null)installPack(d.getData(),expected,retry,retryRoot);
+  return;
+ }
+ if(c!=RESULT_OK||d==null||d.getData()==null)return;
+ if(r==5){installPack(d.getData(),null,null,null);return;}
  File pendingImport=null;
  try{if(r==1){String n=name(d.getData());File next=new File(getFilesDir(),"project-"+UUID.randomUUID());pendingImport=next;File m;
  try(InputStream in=getContentResolver().openInputStream(d.getData())){if(in==null)throw new IOException("Cannot read document");if(n.toLowerCase(Locale.ROOT).endsWith(".zip"))m=ProjectArchive.extract(in,next);else{if(!n.toLowerCase(Locale.ROOT).endsWith(".tex"))throw new IOException("Select a .tex or .zip file");if(!next.mkdir())throw new IOException("Cannot create project");m=new File(next,"main.tex");ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[8192];int k;while((k=in.read(buf))!=-1){if(bytes.size()+k>LIMIT)throw new IOException("Source too large");bytes.write(buf,0,k);}Files.write(m.toPath(),bytes.toByteArray());}}
