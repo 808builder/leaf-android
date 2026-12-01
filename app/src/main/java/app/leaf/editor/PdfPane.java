@@ -20,6 +20,7 @@ final class PdfPane extends LinearLayout {
  PdfPane(Context context){
   super(context);setOrientation(VERTICAL);
   positions=context.getSharedPreferences("pdf-reading-positions",Context.MODE_PRIVATE);
+  pages=new Pages(context);
   LinearLayout controls=new LinearLayout(context);addView(controls);
   control(controls,"‹","Previous page",()->movePage(-1));
   label=new TextView(context);label.setGravity(Gravity.CENTER);label.setContentDescription("Jump to page");
@@ -27,7 +28,7 @@ final class PdfPane extends LinearLayout {
   control(controls,"›","Next page",()->movePage(1));
   control(controls,"−","Zoom out",()->pages.changeZoom(pages.zoom/1.25f,pages.getWidth()/2f,pages.getHeight()/2f));
   control(controls,"+","Zoom in",()->pages.changeZoom(pages.zoom*1.25f,pages.getWidth()/2f,pages.getHeight()/2f));
-  pages=new Pages(context);addView(pages,new LayoutParams(-1,0,1));updateLabel();
+  addView(pages,new LayoutParams(-1,0,1));updateLabel();
  }
  private void control(LinearLayout row,String text,String description,Runnable action){
   Button b=new Button(getContext());b.setText(text);b.setContentDescription(description);b.setMinWidth(0);b.setMinimumWidth(0);
