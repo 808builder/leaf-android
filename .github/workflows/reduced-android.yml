@@ -24,7 +24,7 @@ jobs:
           df -h /
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: d3390ef03c93692940b3b885b160bd1031cf0c0c
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
