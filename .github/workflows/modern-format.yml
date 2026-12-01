@@ -1,4 +1,4 @@
-name: Modern LaTeX format experiment
+name: LaTeX runtime compatibility
 on:
   workflow_dispatch:
   push:
@@ -9,8 +9,8 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,6 +46,11 @@ jobs:
       - name: Probe format and SIAM class
         run: |
           node experiments/modern-format/probe.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-siam/siamart250211.cls /tmp/leaf-probe
+      - name: Measure runtime size and audit font resources
+        run: python3 experiments/modern-format/runtime-audit.py app/src/main/assets/compiler/texlive /tmp/leaf-probe
+      - name: Compile general-purpose compatibility matrix
+        run: |
+          node experiments/modern-format/compatibility.cjs /tmp/leaf-engine/swiftlatexpdftex.js app/src/main/assets/compiler/texlive /tmp/leaf-probe/swiftlatexpdftex.fmt /tmp/leaf-probe/matrix
       - uses: actions/upload-artifact@v4
         if: always()
         with:
