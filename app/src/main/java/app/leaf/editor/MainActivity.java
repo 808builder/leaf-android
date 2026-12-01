@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
   }catch(Exception e){if(compiler!=null)compiler.cancel();compiler=null;unlock();error(e);}
  }
  void unlock(){editor.setEnabled(true);keys.setEnabled(true);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(true);for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(true);compileButton.setText("Compile");}
- @Override protected void onDestroy(){editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.close();super.onDestroy();}
+ @Override protected void onDestroy(){editHandler.removeCallbacks(autosave);editHandler.removeCallbacks(recolor);if(compiler!=null)compiler.cancel();pdfPane.dispose();super.onDestroy();}
  @Override protected void onPause(){save();pdfPane.rememberPosition();super.onPause();}
  void history(){
   if(compiler!=null||source==null||!save())return;showEditor();
