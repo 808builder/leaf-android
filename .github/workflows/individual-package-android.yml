@@ -1,0 +1,117 @@
+name: Individual package Android
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/individual-package-android.yml'
+      - 'experiments/runtime-android/IndividualPackageAndroidTest.java'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: leaf-individual-package
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Reserve disk space for Android emulator
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          docker system prune -af || true
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Retrieve verified runtime pack experiment
+        uses: actions/download-artifact@v4
+        with:
+          name: reduced-runtime-packs
+          run-id: 46581014096
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-packs
+      - name: Retrieve individually verified resource package
+        uses: actions/download-artifact@v4
+        with:
+          name: recovery-package-fixtures
+          run-id: 46587868834
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-selected
+      - name: Verify catalog and prepare instrumentation fixtures
+        run: |
+          test "$(sha256sum /tmp/leaf-packs/index.json | cut -d' ' -f1)" = 3289532ab59374a320be06917b2ba673c95a8289b493a89577eb5bdf18fb0ecf
+          mkdir -p app/src/androidTest/assets app/src/androidTest/java/app/leaf/editor
+          cp /tmp/leaf-packs/runtime.zip /tmp/leaf-packs/fonts.zip /tmp/leaf-selected/urw-palatino-c9bce562.zip app/src/androidTest/assets/
+          cp experiments/runtime-android/IndividualPackageAndroidTest.java app/src/androidTest/java/app/leaf/editor/
+          python3 - <<'PY'
+          from pathlib import Path
+          store = Path('app/src/main/java/app/leaf/editor/RuntimePacks.java')
+          code = store.read_text()
+          old = 'deadb5f1d54a088062a127a54753f22d9ed4a52112287fea972f3524cca2f424'
+          assert old in code
+          store.write_text(code.replace(old, '3289532ab59374a320be06917b2ba673c95a8289b493a89577eb5bdf18fb0ecf'))
+          gradle = Path('app/build.gradle')
+          gradle.write_text(gradle.read_text().replace("applicationId 'app.leaf.editor'", "applicationId 'app.leaf.editor.repositorytest'"))
+          manifest = Path('app/src/main/AndroidManifest.xml')
+          manifest.write_text(manifest.read_text().replace('android:label="Leaf"', 'android:label="Leaf Repository Test"').replace('android:name=".MainActivity"', 'android:name="app.leaf.editor.MainActivity"'))
+          PY
+      - name: Bundle pinned compiler engines only
+        run: |
+          curl --fail --location --retry 3 'https://github.com/SwiftLaTeX/SwiftLaTeX/releases/download/v20022022/20-02-2022.zip' -o /tmp/swiftlatex.zip
+          python3 - <<'PY'
+          import pathlib, zipfile
+          target = pathlib.Path('app/src/main/assets/compiler')
+          with zipfile.ZipFile('/tmp/swiftlatex.zip') as z:
+              for item in z.namelist():
+                  name = pathlib.PurePosixPath(item).name
+                  if name in ('swiftlatexpdftex.js','swiftlatexpdftex.wasm'):
+                      (target/name).write_bytes(z.read(item))
+          assert (target/'swiftlatexpdftex.js').is_file() and (target/'swiftlatexpdftex.wasm').is_file()
+          assert not (target/'texlive').exists()
+          PY
+          mkdir -p app/src/main/assets/compiler/notices
+          curl --fail --location --retry 3 'https://raw.githubusercontent.com/SwiftLaTeX/SwiftLaTeX/v20022022/LICENSE' -o app/src/main/assets/compiler/notices/SwiftLaTeX-LICENSE.txt
+          bash tools/bundle-ghostscript.sh
+      - name: Build small APK and pack integration test
+        run: |
+          gradle assembleDebug assembleDebugAndroidTest
+          ls -lh app/build/outputs/apk/debug/*.apk
+      - name: Publish experimental untested small APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: leaf-repository-untested
+          path: app/build/outputs/apk/debug/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install packs and compile on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -partition-size 4096
+          script: gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.leaf.editor.IndividualPackageAndroidTest
+      - name: Publish verified modular APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: leaf-repository-verified
+          path: app/build/outputs/apk/debug/*.apk
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repository-android-test-results
+          path: app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
