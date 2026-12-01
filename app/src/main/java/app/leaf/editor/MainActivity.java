@@ -200,7 +200,21 @@ public class MainActivity extends Activity {
  }
  void pick(){if(compiler!=null||!save())return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);}
  String name(android.net.Uri u){try(Cursor c=getContentResolver().query(u,null,null,null,null)){if(c!=null&&c.moveToFirst()){int idx=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(idx>=0)return c.getString(idx);}}return "main.tex";}
- void files(){if(compiler!=null||!save()||project==null)return;showEditor();ArrayList<File> list=new ArrayList<>();collect(project,list);list.removeIf(f->!f.getName().matches("(?i).*\\.(tex|bib|sty|cls|txt|bst|cfg|def)$"));list.sort(Comparator.comparing(File::getPath));String[] labels=list.stream().map(this::relative).toArray(String[]::new);new AlertDialog.Builder(this).setTitle("Project files").setItems(labels,(d,n)->{try{open(list.get(n));}catch(Exception e){error(e);}}).setNeutralButton("Main document",(d,w)->chooseMain()).setPositiveButton("Add file",(d,w)->addFileMenu()).setNegativeButton("Close",null).show();}
+ void files(){
+  if(compiler!=null||!save()||project==null)return;
+  ArrayList<File> list=new ArrayList<>();collect(project,list);
+  list.removeIf(f->f.getName().startsWith(".leaf-save-"));
+  list.sort(Comparator.comparing(File::getPath));
+  String[] labels=list.stream().map(f->relative(f)+(SourceNavigation.EDITABLE.matcher(f.getName()).matches()?"":"  [asset · "+android.text.format.Formatter.formatFileSize(this,f.length())+"]")).toArray(String[]::new);
+  new AlertDialog.Builder(this).setTitle("Project files ("+list.size()+")").setItems(labels,(d,n)->{
+   File file=list.get(n);
+   if(SourceNavigation.EDITABLE.matcher(file.getName()).matches()){try{open(file);showEditor();}catch(Exception e){error(e);}}
+   else new AlertDialog.Builder(this).setTitle(file.getName()).setMessage("Project path: "+relative(file)+"\nSize: "+android.text.format.Formatter.formatFileSize(this,file.length())+"\n\nThis supporting file is stored in your project and supplied to the compiler. Binary files are not opened in the source editor.").setPositiveButton("Close",null).setNeutralButton("Copy path",(dd,w)->{
+    android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Project path",relative(file)));
+   }).show();
+  }).setNeutralButton("Main document",(d,w)->chooseMain()).setPositiveButton("Add file",(d,w)->addFileMenu()).setNegativeButton("Close",null).show();
+ }
  void addFileMenu(){
   if(compiler!=null||project==null||!save())return;
   new AlertDialog.Builder(this).setTitle("Add to project").setItems(new String[]{"Create LaTeX source","Import a file or figure"},(d,n)->{
@@ -257,7 +271,7 @@ public class MainActivity extends Activity {
  File pendingImport=null;
  try{if(r==1){String n=name(d.getData());File next=new File(getFilesDir(),"project-"+UUID.randomUUID());pendingImport=next;File m;
  try(InputStream in=getContentResolver().openInputStream(d.getData())){if(in==null)throw new IOException("Cannot read document");if(n.toLowerCase(Locale.ROOT).endsWith(".zip"))m=ProjectArchive.extract(in,next);else{if(!n.toLowerCase(Locale.ROOT).endsWith(".tex"))throw new IOException("Select a .tex or .zip file");if(!next.mkdir())throw new IOException("Cannot create project");m=new File(next,"main.tex");ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[8192];int k;while((k=in.read(buf))!=-1){if(bytes.size()+k>LIMIT)throw new IOException("Source too large");bytes.write(buf,0,k);}Files.write(m.toPath(),bytes.toByteArray());}}
- if(m.length()>LIMIT)throw new IOException("Main source too large");getPreferences(0).edit().putString("name:"+next.getName(),n).apply();switchProject(next,m);pendingImport=null;status.setText("Project imported locally");
+ if(m.length()>LIMIT)throw new IOException("Main source too large");getPreferences(0).edit().putString("name:"+next.getName(),n).apply();switchProject(next,m);pendingImport=null;ArrayList<File> imported=new ArrayList<>();collect(next,imported);long assets=imported.stream().filter(f->!SourceNavigation.EDITABLE.matcher(f.getName()).matches()).count();status.setText("Imported "+imported.size()+" files ("+assets+" supporting assets)");
  }else if(r==2){try(OutputStream out=getContentResolver().openOutputStream(d.getData())){if(out==null)throw new IOException("Cannot open export destination");ProjectArchive.export(project,out);}status.setText("Project exported");}
  else if(r==4){importAsset(d.getData());}
  else if(r==3){try(OutputStream out=getContentResolver().openOutputStream(d.getData())){if(out==null)throw new IOException("Cannot open export destination");Files.copy(pdfFile().toPath(),out);}status.setText("PDF exported");}

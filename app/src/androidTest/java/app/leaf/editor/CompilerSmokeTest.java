@@ -114,6 +114,29 @@ public class CompilerSmokeTest {
    assertNotNull(renderHash(pdf));
   }
  }
+ @Test public void importedZipPreservesAndCompilesNestedPngAndPdfFigures() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"zip-figures-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   ByteArrayOutputStream png=new ByteArrayOutputStream(),vector=new ByteArrayOutputStream(),archive=new ByteArrayOutputStream();
+   Bitmap image=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);image.eraseColor(android.graphics.Color.BLUE);
+   try{assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,png));}finally{image.recycle();}
+   android.graphics.pdf.PdfDocument figure=new android.graphics.pdf.PdfDocument();
+   try{
+    android.graphics.pdf.PdfDocument.Page page=figure.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(100,100,1).create());
+    page.getCanvas().drawColor(android.graphics.Color.RED);figure.finishPage(page);figure.writeTo(vector);
+   }finally{figure.close();}
+   try(ZipOutputStream zip=new ZipOutputStream(archive)){
+    entry(zip,"paper/main.tex","\\documentclass{article}\n\\usepackage{graphicx}\n\\graphicspath{{figs/}}\n\\begin{document}\\includegraphics[width=2cm]{plot}\\includegraphics[width=2cm]{sub/diagram.pdf}\\end{document}");
+    zip.putNextEntry(new ZipEntry("paper/figs/plot.png"));zip.write(png.toByteArray());zip.closeEntry();
+    zip.putNextEntry(new ZipEntry("paper/figs/sub/diagram.pdf"));zip.write(vector.toByteArray());zip.closeEntry();
+   }
+   File project=new File(dir,"project"),main=ProjectArchive.extract(new ByteArrayInputStream(archive.toByteArray()),project);
+   assertArrayEquals(png.toByteArray(),Files.readAllBytes(new File(project,"paper/figs/plot.png").toPath()));
+   assertArrayEquals(vector.toByteArray(),Files.readAllBytes(new File(project,"paper/figs/sub/diagram.pdf").toPath()));
+   File pdf=new File(dir,"compiled.pdf");compile(scenario,project,main,pdf);assertNotNull(renderHash(pdf));
+  }
+ }
  @Test public void archiveTraversalRejected() throws Exception {
   try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
    AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
