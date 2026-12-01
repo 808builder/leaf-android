@@ -128,6 +128,7 @@ public class CompilerSmokeTest {
    }finally{figure.close();}
    try(ZipOutputStream zip=new ZipOutputStream(archive)){
     entry(zip,"paper/main.tex","\\documentclass{article}\n\\usepackage{graphicx}\n\\graphicspath{{figs/}}\n\\begin{document}\\includegraphics[width=2cm]{plot}\\includegraphics[width=2cm]{sub/diagram.pdf}\\end{document}");
+    entry(zip,"__MACOSX/._paper","Finder metadata");
     zip.putNextEntry(new ZipEntry("paper/figs/plot.png"));zip.write(png.toByteArray());zip.closeEntry();
     zip.putNextEntry(new ZipEntry("paper/figs/sub/diagram.pdf"));zip.write(vector.toByteArray());zip.closeEntry();
    }
@@ -135,6 +136,20 @@ public class CompilerSmokeTest {
    assertArrayEquals(png.toByteArray(),Files.readAllBytes(new File(project,"paper/figs/plot.png").toPath()));
    assertArrayEquals(vector.toByteArray(),Files.readAllBytes(new File(project,"paper/figs/sub/diagram.pdf").toPath()));
    File pdf=new File(dir,"compiled.pdf");compile(scenario,project,main,pdf);assertNotNull(renderHash(pdf));
+  }
+ }
+ @Test public void missingFigureLogShowsSuppliedPaths() throws Exception {
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> base=new AtomicReference<>();scenario.onActivity(a->base.set(a.getCacheDir()));
+   File dir=new File(base.get(),"missing-figure-"+UUID.randomUUID());assertTrue(dir.mkdir());
+   File main=new File(dir,"main.tex"),pdf=new File(dir,"out.pdf");
+   Files.write(main.toPath(),"\\documentclass{article}\\usepackage{graphicx}\\begin{document}\\includegraphics{figs/missing.png}\\end{document}".getBytes(StandardCharsets.UTF_8));
+   File figs=new File(dir,"figs");assertTrue(figs.mkdir());
+   Files.write(new File(figs,"Actual.PNG").toPath(),new byte[]{1,2,3});
+   AtomicReference<String> log=new AtomicReference<>();
+   assertNull(runCompiler(scenario,dir,main,pdf,false,log));
+   assertTrue(log.get(),log.get().contains("Leaf local file diagnostics"));
+   assertTrue(log.get(),log.get().contains("figs/Actual.PNG"));
   }
  }
  @Test public void archiveTraversalRejected() throws Exception {
