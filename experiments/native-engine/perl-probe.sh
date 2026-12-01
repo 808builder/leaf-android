@@ -30,8 +30,10 @@ leaf_android_tool_aliases "$bin" x86_64-linux-android "$out/tool-aliases"
  -Dsysroot="$toolchain/sysroot" -Dprefix=/leaf-perl -Dsh=/system/bin/sh \
  -Dld="$bin/x86_64-linux-android26-clang" -Duseshrplib -Duseithreads -Dusemultiplicity \
  -Doptimize=-O2 --with-libs="-lm -ldl" 2>&1 | tee "$out/results/configure.txt"
-make -j2 2>&1 | tee "$out/results/build.txt"
-make DESTDIR="$out/stage" install 2>&1 | tee "$out/results/install.txt"
+# Keep the target Config.pm shell as /system/bin/sh; recursive make recipes
+# run on the build host and must use the host shell instead.
+make -j2 SHELL=/bin/sh 2>&1 | tee "$out/results/build.txt"
+make SHELL=/bin/sh DESTDIR="$out/stage" install 2>&1 | tee "$out/results/install.txt"
 find "$out/stage/leaf-perl" -name 'libperl.so' -o -name 'perl' | tee "$out/results/paths.txt"
 file "$out/stage/leaf-perl/bin/perl" | tee "$out/results/file.txt"
 "$bin/llvm-readelf" -h -l -d "$out/stage/leaf-perl/bin/perl" > "$out/results/readelf.txt"
