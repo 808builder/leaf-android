@@ -23,23 +23,41 @@ toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 bin="$toolchain/bin"
 source "$script_dir/ndk-tools.sh"
 leaf_android_tool_aliases "$bin" x86_64-linux-android "$out/tool-aliases"
-# Android exposes futimes via sys/time.h at API 26+. The previous configure
-# detected the symbol, but doio.c lacked its declaration during target build.
-cat > "$out/futimes-probe.c" <<'EOF'
-#include <sys/time.h>
-int main(void) {return futimes(-1,0);}
+# NDK r27c does not expose futimes in the selected header configuration.
+# Use the POSIX futimens API with equivalent timeval -> timespec conversion,
+# preserving the null-times behavior. No fake success or timestamp omission.
+cat > "$out/futimens-probe.c" <<'EOF'
+#include <sys/stat.h>
+#include <time.h>
+int main(void) {return futimens(-1,0);}
 EOF
-"$bin/x86_64-linux-android28-clang" -Werror=implicit-function-declaration "$out/futimes-probe.c" -o "$out/futimes-probe"
+"$bin/x86_64-linux-android28-clang" -Werror=implicit-function-declaration "$out/futimens-probe.c" -o "$out/futimens-probe"
 python3 - <<'PY'
 from pathlib import Path
 p=Path("doio.c")
 text=p.read_text()
 anchor='#include "perl.h"'
 assert text.count(anchor)==1
-patch=anchor+'\n#if defined(__ANDROID__)\n#include <sys/time.h>\n#endif\n'
+patch=anchor+'''
+#ifdef __ANDROID__
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
+static int leaf_futimes(int fd, const struct timeval *tv) {
+    if (!tv) return futimens(fd, NULL);
+    struct timespec ts[2];
+    for (int i=0; i<2; ++i) {
+        ts[i].tv_sec = tv[i].tv_sec;
+        ts[i].tv_nsec = tv[i].tv_usec * 1000L;
+    }
+    return futimens(fd, ts);
+}
+#define futimes leaf_futimes
+#endif
+'''
 p.write_text(text.replace(anchor,patch,1))
 PY
-grep -A4 '#include "perl.h"' doio.c > "$out/results/android-header-patch.txt"
+grep -A17 '#include "perl.h"' doio.c > "$out/results/android-futimens-patch.txt"
 # Use a standalone prefix, with explicit PERL5LIB at execution time.
 # No Termux-specific paths or binaries.
 ./configure --target=x86_64-linux-android --with-cc="$bin/x86_64-linux-android28-clang" \

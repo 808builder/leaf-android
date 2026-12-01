@@ -77,6 +77,48 @@ jobs:
         with:
           path: ~/.cache/leaf-vcpkg
           key: leaf-vcpkg-a62ce77-ndk27c-x64-android-v1
+      - name: Publish compiled native executable before emulator testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-tectonic-x86_64-unverified
+          path: |
+            /tmp/leaf-native-android/bin/
+            /tmp/leaf-native-android/results/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-android-build-diagnostics
+          path: /tmp/leaf-native-android/results/
+          if-no-files-found: warn
+  android-execution:
+    needs: android-native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Reserve disk for emulator on fresh runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          docker system prune -af || true
+          df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install PDF validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tectonic-x86_64-unverified
+          path: /tmp/leaf-native-android
+      - name: Verify executable artifact
+        run: |
+          cd /tmp/leaf-native-android
+          sed 's|/tmp/leaf-native-android/||g' results/binary-sha256.txt | sha256sum -c
+          chmod 755 bin/tectonic
       - uses: actions/download-artifact@v4
         with:
           name: native-android-cache-fixture
@@ -121,6 +163,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-android-diagnostics
+          name: native-android-execution-diagnostics
           path: /tmp/leaf-native-android/results/
           if-no-files-found: warn

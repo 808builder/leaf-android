@@ -38,7 +38,13 @@ def package_info(package):
     fields=command("dpkg-query","-W","-f=${binary:Package}\t${Version}\t${source:Package}\t${source:Version}",package).split("\t")
     assert len(fields)==4 and all(fields),fields
     binary,version,source,source_version=fields
-    assert versions.get(binary,versions.get(binary.split(":")[0]))==version,("Host package version changed",binary,version)
+    recorded=versions.get(binary,versions.get(binary.split(":")[0]))
+    # Earlier trace's glob omitted libperl5.34; enforce the version from
+    # recorded perl-base, which shares the same Debian perl source build.
+    if recorded is None and re.fullmatch(r"libperl[0-9.]+(?::[a-z0-9-]+)?",binary) and source=="perl":
+        recorded=versions.get("perl-base")
+        assert recorded,("No recorded Perl base version",binary)
+    assert recorded==version,("Missing or changed host package version",binary,recorded,version)
     assert re.fullmatch(r"[a-z0-9][a-z0-9+.-]+",source)
     assert re.fullmatch(r"[a-zA-Z0-9.+:~_-]+",source_version)
     row={"binary":binary,"version":version,"source":source,"source_version":source_version}
