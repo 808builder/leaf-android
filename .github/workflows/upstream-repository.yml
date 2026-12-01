@@ -71,6 +71,20 @@ jobs:
           Path('/tmp/leaf-upstream/probe.cjs').write_text(source)
           PY
           LEAF_PACK_INDEX=/tmp/leaf-overlay/index.json node /tmp/leaf-upstream/probe.cjs /tmp/leaf-engine/swiftlatexpdftex.js /tmp/unused /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-upstream/results/compiler
+      - name: Produce new catalog with optional upstream package
+        run: |
+          python3 experiments/upstream-repository/repack.py /tmp/leaf-packs /tmp/leaf-overlay /tmp/leaf-upstream/results/latin-modern-selection.json /tmp/leaf-v2
+      - name: Verify the packaged default and targeted upstream package
+        run: |
+          python3 experiments/upstream-repository/test-repack.py /tmp/leaf-v2 /tmp/leaf-engine/swiftlatexpdftex.js experiments/modern-format/compatibility.cjs /tmp/leaf-traces/swiftlatexpdftex.fmt /tmp/leaf-upstream/results/repack
+      - name: Publish new catalog and package only after tests pass
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-v2-runtime-packs
+          path: |
+            /tmp/leaf-v2/*.zip
+            /tmp/leaf-v2/index.json
+            /tmp/leaf-v2/pack-summary.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -79,4 +93,5 @@ jobs:
             /tmp/leaf-upstream/results/
             /tmp/leaf-overlay/overlay-summary.json
             /tmp/leaf-overlay/upstream-path-index.json
+            /tmp/leaf-v2/pack-summary.json
           if-no-files-found: warn
