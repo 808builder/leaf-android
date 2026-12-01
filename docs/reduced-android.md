@@ -1,0 +1,3 @@
+# Reduced Android integration
+
+The workflow follows a successful Reduced default runtime run on main. It checks out the triggering commit, verifies the reduced catalog hash, pins that catalog in a separate Leaf Reduced Test application ID, and imports the exact three archives produced by the successful run. The app has no bundled TeX tree. Instrumentation installs the two default packs, compiles article/Beamer/multilingual fixtures, requires Palatino to fail with an optional-font diagnostic, installs fonts-extra and requires the same document to compile. This is an automated gate, not a claim of a passing build yet. The original physical-phone and full-pack test APKs remain unchanged. No network package downloader or signed catalog update service exists yet.
