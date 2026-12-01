@@ -19,3 +19,18 @@ The probe uses the same pinned WASM engine and package runtime, with a Node work
 Before installing a replacement debug APK, export or otherwise back up source projects. Independently generated CI debug signing keys may differ. Never uninstall an existing build with unexported edits.
 
 Next phone test: reimport an independent copy of the SIAM project, compile unchanged and inspect the full log and PDF. In particular, check cross-references, bibliography and included figures. EPS conversion and other shell commands remain unsupported. Do not start the second manuscript investigation until the first manuscript's remaining errors are understood.
+
+## Side-by-side physical-phone candidate
+
+The [SIAM phone candidate workflow](https://github.com/808builder/leaf-android/actions/runs/46561675039) builds the same upgraded compiler under application ID `app.leaf.editor.siamtest`, launcher label **Leaf SIAM Test**. It does not replace `app.leaf.editor` or share its internal storage. No uninstall is necessary. The candidate's extra instrumentation test imports a nested ZIP containing the exact unchanged SIAM class, a section, equation, lemma and BibTeX database, compiles without INTERNET permission, and requires a readable PDF and no unresolved citations/references. The class is in the test APK only and is not shipped with the app APK.
+
+The candidate may be installed for development only after the workflow publishes `leaf-siam-verified` from a successful test run. Do not use the `leaf-siam-untested` artifact. The compressed candidate is approximately 160 MB; allow additional free phone storage for installation and project files. Package-size optimization is deferred until compatibility is established.
+
+1. Preserve the original Leaf app and all original project files. Export any edited sources before testing.
+2. Download and extract the verified candidate ZIP while signed into the private GitHub account. Open the APK with the Android package installer; keep Play Protect enabled.
+3. Open **Leaf SIAM Test**, not Leaf. Its project library starts empty.
+4. Import a copy of the original SIAM ZIP. Choose the actual main manuscript file if the archive has multiple root documents.
+5. Compile without editing the manuscript. If compilation succeeds, verify bibliography, equations, figures and PDF page count. If it fails, capture the full log (especially the first fatal error and preceding lines).
+6. Only after the SIAM result is understood, proceed to the second manuscript.
+
+The candidate's separate ID is a temporary testing decision, not a permanent app rename or signing strategy. Future normal upgrades require a stable signing key.
