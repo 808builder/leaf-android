@@ -66,6 +66,19 @@ grep -A17 '#include "perl.h"' doio.c > "$out/results/android-futimens-patch.txt"
  -Dsysroot="$toolchain/sysroot" -Dprefix=/leaf-perl -Dsh=/system/bin/sh \
  -Dld="$bin/x86_64-linux-android28-clang" -Duseshrplib -Duseithreads -Dusemultiplicity \
  -Doptimize=-O2 --with-libs="-lm -ldl" 2>&1 | tee "$out/results/configure.txt"
+# perl-cross 1.5.2 schedules perl and its dynamic extensions concurrently.
+# Android XS links explicitly against libperl.so, so build the shared library
+# after bootstrap/DynaLoader but before any parallel dynamic-module recipes.
+python3 - <<'PY'
+from pathlib import Path
+p=Path("Makefile")
+text=p.read_text()
+anchor="\t$(MAKE) dynaloader\n\t$(MAKE) perl$x nonxs_ext utilities extensions pods"
+assert text.count(anchor)==1, "Unexpected perl-cross dependency graph"
+p.chmod(p.stat().st_mode | 0o200)
+p.write_text(text.replace(anchor,"\t$(MAKE) dynaloader\n\t$(MAKE) libperl\n\t$(MAKE) perl$x nonxs_ext utilities extensions pods",1))
+PY
+grep -A5 '^all:' Makefile > "$out/results/perl-build-order.txt"
 # Keep the target Config.pm shell as /system/bin/sh; recursive make recipes
 # run on the build host and must use the host shell instead.
 make -j2 SHELL=/bin/sh 2>&1 | tee "$out/results/build.txt"
