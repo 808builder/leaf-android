@@ -1,0 +1,50 @@
+name: Native ARM64 Perl runtime
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/native-engine/perl-arm64-probe.sh'
+      - '.github/workflows/native-perl-arm64.yml'
+permissions:
+  contents: read
+jobs:
+  arm64-perl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install pinned NDK and host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential curl xz-utils perl
+          sdkmanager 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Cross-build ARM64 Android Perl
+        run: bash experiments/native-engine/perl-arm64-probe.sh /tmp/leaf-arm64-perl
+      - name: Retain runtime and checksums
+        run: |
+          cd /tmp/leaf-arm64-perl/stage
+          tar -czf /tmp/leaf-arm64-perl/compiled-runtime.tar.gz leaf-perl
+          cd /tmp/leaf-arm64-perl
+          sha256sum compiled-runtime.tar.gz > results/compiled-runtime.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-perl-arm64-unverified
+          path: |
+            /tmp/leaf-arm64-perl/compiled-runtime.tar.gz
+            /tmp/leaf-arm64-perl/results/compiled-runtime.sha256
+            /tmp/leaf-arm64-perl/results/config-paths.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-perl-arm64-diagnostics
+          path: /tmp/leaf-arm64-perl/results/
+          if-no-files-found: warn

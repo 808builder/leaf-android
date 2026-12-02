@@ -1,0 +1,47 @@
+name: Biber portable runtime staging
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/biber-payload/**'
+      - '.github/workflows/biber-payload.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: biber-source-plan
+          run-id: 46787186538
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-payload/plan
+      - name: Install authenticated host packages matching the observed fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends biber poppler-utils fontconfig fonts-dejavu-core
+          biber --version | grep -Fx 'biber version: 2.17'
+      - name: Stage candidate portable Perl and data payload
+        run: python3 experiments/biber-payload/stage.py /tmp/leaf-payload
+      - name: Archive candidate payload
+        run: |
+          cd /tmp/leaf-payload
+          tar -czf portable-biber-candidate.tar.gz -C payload .
+          sha256sum portable-biber-candidate.tar.gz > results/payload-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biber-portable-candidate
+          path: |
+            /tmp/leaf-payload/portable-biber-candidate.tar.gz
+            /tmp/leaf-payload/results/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: biber-portable-diagnostics
+          path: /tmp/leaf-payload/results/
+          if-no-files-found: warn
