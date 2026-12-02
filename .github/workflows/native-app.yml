@@ -1,0 +1,83 @@
+name: Native application sandbox
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/native-app/**'
+      - '.github/workflows/native-app.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Reserve emulator space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          docker system prune -af || true
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tectonic-x86_64-unverified
+          run-id: 46762012092
+          github-token: ${{ github.token }}
+          path: /tmp/native-probe
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-android-cache-fixture
+          run-id: 46700191500
+          github-token: ${{ github.token }}
+          path: /tmp/native-cache
+      - name: Verify and package the previously emulator-tested engine
+        run: |
+          (cd /tmp/native-probe && sed 's|/tmp/leaf-native-android/||g' results/binary-sha256.txt | sha256sum -c)
+          (cd /tmp/native-cache && sha256sum -c SHA256SUMS)
+          target="$PWD/experiments/native-app/app/src/main"
+          mkdir -p "$target/jniLibs/x86_64" "$target/assets"
+          cp /tmp/native-probe/bin/tectonic "$target/jniLibs/x86_64/libleaf_tectonic.so"
+          cp /tmp/native-probe/bin/libc++_shared.so "$target/jniLibs/x86_64/"
+          (cd /tmp/native-cache && zip -qr "$target/assets/fixture.zip" cache base.tex)
+          gradle -p experiments/native-app assembleDebug assembleDebugAndroidTest
+          python3 - <<'PY'
+          import hashlib,zipfile,pathlib
+          apk=next(pathlib.Path('experiments/native-app/app/build/outputs/apk/debug').glob('*.apk'))
+          with zipfile.ZipFile(apk) as z:
+              assert hashlib.sha256(z.read('lib/x86_64/libleaf_tectonic.so')).digest()==hashlib.sha256(pathlib.Path('/tmp/native-probe/bin/tectonic').read_bytes()).digest()
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run native engine in actual Android app sandbox
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            gradle -p experiments/native-app connectedDebugAndroidTest
+            mkdir -p /tmp/native-sandbox-results
+            adb exec-out run-as app.leaf.nativeprobe cat files/native-fixture/base.pdf > /tmp/native-sandbox-results/base.pdf
+            adb exec-out run-as app.leaf.nativeprobe cat files/native-fixture/compiler-output.txt > /tmp/native-sandbox-results/compiler-output.txt
+            test -s /tmp/native-sandbox-results/base.pdf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-sandbox-diagnostics
+          path: |
+            experiments/native-app/app/build/outputs/androidTest-results/
+            /tmp/native-sandbox-results/
+          if-no-files-found: warn

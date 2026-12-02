@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'app.leaf.nativeprobe'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'app.leaf.nativeprobe'
+  minSdk 28
+  targetSdk 35
+  versionCode 1
+  versionName 'native-probe'
+  testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+  ndk { abiFilters 'x86_64' }
+ }
+ packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libleaf_tectonic.so'] } }
+}
+dependencies {
+ androidTestImplementation 'androidx.test:runner:1.6.2'
+ androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
