@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(leaf_xml_probe LANGUAGES C)
+find_package(LibXml2 REQUIRED)
+add_executable(leaf-xml-probe probe.c)
+target_link_libraries(leaf-xml-probe PRIVATE LibXml2::LibXml2)
+target_compile_options(leaf-xml-probe PRIVATE -Wall -Wextra -Werror)

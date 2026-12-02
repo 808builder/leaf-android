@@ -1,0 +1,109 @@
+name: Native Biber XML library gate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-biber-xml.yml'
+      - 'experiments/biber-xml/**'
+permissions:
+  contents: read
+jobs:
+  xml-library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reserve disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          docker system prune -af || true
+          df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install pinned NDK and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config autoconf automake libtool libtool-bin curl zip unzip
+          sdkmanager 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Prepare pinned vcpkg
+        run: |
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg /tmp/leaf-xml-vcpkg
+          git -C /tmp/leaf-xml-vcpkg checkout --detach a62ce77d56ee07513b4b67de1ec2daeaebfae51a
+          /tmp/leaf-xml-vcpkg/bootstrap-vcpkg.sh -disableMetrics
+      - name: Build Android libxml2 and link XML smoke program
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/leaf-xml/{triplets,results,bin}
+          cat > /tmp/leaf-xml/triplets/leaf-x64-android.cmake <<'EOF'
+          set(VCPKG_TARGET_ARCHITECTURE x64)
+          set(VCPKG_CRT_LINKAGE dynamic)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 28)
+          EOF
+          root=/tmp/leaf-xml-vcpkg
+          "$root/vcpkg" install libxml2 --triplet leaf-x64-android --overlay-triplets=/tmp/leaf-xml/triplets 2>&1 | tee /tmp/leaf-xml/results/vcpkg.txt
+          cmake -S experiments/biber-xml -B /tmp/leaf-xml/build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$root/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DVCPKG_TARGET_TRIPLET=leaf-x64-android \
+            -DVCPKG_OVERLAY_TRIPLETS=/tmp/leaf-xml/triplets \
+            -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/leaf-xml/build --verbose
+          cp /tmp/leaf-xml/build/leaf-xml-probe /tmp/leaf-xml/bin/
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$bin/llvm-readelf" -h -l -d /tmp/leaf-xml/bin/leaf-xml-probe | tee /tmp/leaf-xml/results/elf.txt
+          grep -q 'Advanced Micro Devices X86-64' /tmp/leaf-xml/results/elf.txt
+          grep -q '/system/bin/linker64' /tmp/leaf-xml/results/elf.txt
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so" /tmp/leaf-xml/bin/
+          (cd /tmp/leaf-xml/bin && sha256sum *) > /tmp/leaf-xml/results/bin-sha256.txt
+          tar -czf /tmp/leaf-xml/target-xml-prefix.tar.gz -C "$root/installed" leaf-x64-android
+          sha256sum /tmp/leaf-xml/target-xml-prefix.tar.gz > /tmp/leaf-xml/results/prefix-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-xml-prefix-x86_64-unverified
+          path: |
+            /tmp/leaf-xml/target-xml-prefix.tar.gz
+            /tmp/leaf-xml/results/
+          if-no-files-found: error
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Execute XML processing on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb shell mkdir -p /data/local/tmp/leaf-xml
+            adb push /tmp/leaf-xml/bin/. /data/local/tmp/leaf-xml/
+            adb shell chmod 755 /data/local/tmp/leaf-xml/leaf-xml-probe
+            adb shell 'cd /data/local/tmp/leaf-xml && LD_LIBRARY_PATH=/data/local/tmp/leaf-xml ./leaf-xml-probe' > /tmp/leaf-xml/results/emulator.txt 2>&1 || { cat /tmp/leaf-xml/results/emulator.txt; exit 1; }
+            cat /tmp/leaf-xml/results/emulator.txt
+            grep -F 'PASS: Android libxml2 namespace XPath UTF-8 and entity decoding' /tmp/leaf-xml/results/emulator.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-xml-diagnostics
+          path: /tmp/leaf-xml/results/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-xml-prefix-x86_64-cli-verified
+          path: |
+            /tmp/leaf-xml/target-xml-prefix.tar.gz
+            /tmp/leaf-xml/results/
+          if-no-files-found: error
