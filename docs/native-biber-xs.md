@@ -13,3 +13,7 @@ At the next check the Sub commit 2f94733b88d0177eeaee4f668ba0bfecc6dad65e was on
 ## Audit fix
 
 Run 46949739741 and the Sub job in 46950572284 succeeded. CSV job stopped in inventory because a Perl %INC key was absolute, before CSV compilation. Normalize only recognized Jammy Perl paths to relative keys; explicitly record other absolute or traversal keys as unmapped, rather than trying to resolve host paths on Android. No unverified module is counted as present. Retry CSV.
+
+## Additional vendor XS matrix
+
+Run 46972366393 reached actual Biber startup; separately verified four vendor modules loaded together. Core wrapper mismatch fix is under test in run 46978284690. Add independent jobs for XString 0.005, Variable::Magic 0.62, Params::Util 1.102 and autovivification 0.18 using the retained Debian sources, pinned target Perl and NDK. Recipes are candidates, not yet verified; some distributions may require extra generated headers, helper C files or build-time configuration. Each job must load the expected Android-native shared object and match its wrapper version; Variable::Magic, Params::Util and autovivification also exercise functional behavior. XString is a load/version gate only. Preserve individual artifacts and diagnostics, with fail-fast disabled. No application changes.

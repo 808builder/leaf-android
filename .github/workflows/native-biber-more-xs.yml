@@ -1,0 +1,114 @@
+name: Native Biber additional XS modules
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-biber-more-xs.yml'
+      - 'experiments/biber-more-xs/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  vendor-xs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: XString
+            slug: xstring
+          - module: 'Variable::Magic'
+            slug: variable-magic
+          - module: 'Params::Util'
+            slug: params-util
+          - module: autovivification
+            slug: autovivification
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reserve disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          docker system prune -af || true
+          df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-perl-x86_64-cli-verified
+          run-id: 46816015421
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs
+      - uses: actions/download-artifact@v4
+        with:
+          name: biber-source-plan
+          run-id: 46787186538
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs/plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: biber-verified-source-archives
+          run-id: 46787186538
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs/sources
+      - name: Prepare exact runtime and compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends perl libperl-dev dpkg-dev
+          cd /tmp/leaf-xs
+          echo '714a3f8fde94254d0d7bdedb3ff6c19106e9d39dab16daf9069a8edc87603e29  compiled-runtime.tar.gz' | sha256sum -c
+          mkdir runtime
+          tar -xzf compiled-runtime.tar.gz -C runtime
+          sdkmanager 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Cross-compile vendor module against target Perl
+        run: bash experiments/biber-more-xs/build.sh /tmp/leaf-xs "${{ matrix.module }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.slug }}-x86_64-unverified
+          path: |
+            /tmp/leaf-xs/vendor/
+            /tmp/leaf-xs/results/
+          if-no-files-found: error
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise target module on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb shell mkdir -p /data/local/tmp/leaf-perl/vendor
+            adb push /tmp/leaf-xs/runtime/leaf-perl/. /data/local/tmp/leaf-perl/
+            adb push /tmp/leaf-xs/vendor/. /data/local/tmp/leaf-perl/vendor/
+            adb push experiments/biber-more-xs/smoke.pl /data/local/tmp/leaf-perl/module-smoke.pl
+            adb shell chmod 755 /data/local/tmp/leaf-perl/bin/perl
+            adb shell 'cd /data/local/tmp/leaf-perl && export HOME=/data/local/tmp/leaf-perl LD_LIBRARY_PATH=/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=/data/local/tmp/leaf-perl/vendor:/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android:/data/local/tmp/leaf-perl/lib/perl5/5.36.3 && bin/perl module-smoke.pl' "${{ matrix.module }}" > /tmp/leaf-xs/results/emulator.txt 2>&1 || { cat /tmp/leaf-xs/results/emulator.txt; exit 1; }
+            cat /tmp/leaf-xs/results/emulator.txt
+            grep -F 'PASS: native ${{ matrix.module }} XS' /tmp/leaf-xs/results/emulator.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-${{ matrix.slug }}-diagnostics
+          path: /tmp/leaf-xs/results/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.slug }}-x86_64-cli-verified
+          path: |
+            /tmp/leaf-xs/vendor/
+            /tmp/leaf-xs/results/
+          if-no-files-found: error
+
