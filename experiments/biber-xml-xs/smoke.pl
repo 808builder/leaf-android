@@ -1,0 +1,14 @@
+use strict;
+use warnings;
+use utf8;
+use XML::LibXML;
+use DynaLoader ();
+die "wrong wrapper version" unless "$XML::LibXML::VERSION" eq "2.0134";
+die "missing target XS" unless grep {m{/vendor/auto/XML/LibXML/LibXML\.so$}} @DynaLoader::dl_shared_objects;
+my $parser=XML::LibXML->new(no_network=>1,load_ext_dtd=>0,expand_entities=>0);
+my $doc=$parser->load_xml(string=>q{<bcf:controlfile xmlns:bcf="urn:leaf:fixture"><bcf:section number="0"><bcf:citekey>García2026</bcf:citekey><bcf:citekey>A&amp;B</bcf:citekey></bcf:section></bcf:controlfile>});
+my $ctx=XML::LibXML::XPathContext->new($doc);
+$ctx->registerNs(bcf=>"urn:leaf:fixture");
+my @nodes=$ctx->findnodes('/bcf:controlfile/bcf:section[@number="0"]/bcf:citekey');
+die "wrong nodes" unless @nodes==2 && $nodes[0]->textContent eq "García2026" && $nodes[1]->textContent eq "A&B";
+print "PASS: native XML::LibXML XPath and Unicode\n";

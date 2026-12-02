@@ -5,3 +5,7 @@ Independent gate for libxml2, a C dependency of Biber's XML::LibXML. Reuse the s
 ## Correct target triplet
 
 Run 46950406165 built libxml2 but the CMake package reported 32-bit and rejected the x86_64 probe. The custom triplet omitted the pinned upstream x64-android triplet's explicit Android ABI and make host settings. Use upstream's exact triplet at the pinned revision, inspect static archive ELF machine before linking and reject non-x86_64 members. This is a candidate fix; no Android XML execution yet.
+
+## Perl binding gate
+
+Run 46959398472 passed native libxml2 2.15.0 C smoke test. Run 46979505601 confirmed the core wrapper fix (Encode, List::Util, Scalar::Util) and six verified vendor modules load in the combined runtime. Actual Biber startup now stops at XML::LibXML. Reuse the exact checked XML prefix and Debian binding source to attempt a native XS link and namespace/Unicode XPath test. This older binding may be incompatible with libxml2 2.15.0; build errors are diagnostic and will not be hidden. XML::LibXML versions through 2.0210 have reported security issues (https://metacpan.org/release/SHLOMIF/XML-LibXML-2.0134/view/LibXML.pm); the retained distribution is for experimental controlled fixtures only. Before production, use a supported patched version, verify security fixes and run malicious-document isolation tests. XString passed in run 46978878139; Variable::Magic crashed during functional testing and remains unverified. No production changes.
