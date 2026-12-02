@@ -43,4 +43,21 @@ for tag,expected in {
     for path in root.rglob("*"):
         if path.is_file():
             assert str(path.relative_to(root)) in expected,("Unreviewed vendor file",str(path))
-print("Verified portable file hashes and overlaid four target-native XS modules.")
+# Additional individually verified distributions may have support wrappers.
+# Restrict overlays to their own namespace and expected single target ELF.
+for tag,rel in {"params":"Params/Util","autovivification":"autovivification"}.items():
+    root=base/tag/"vendor"
+    native="auto/"+rel+"/"+rel.split("/")[-1]+".so"
+    assert (root/(rel+".pm")).is_file() and (root/native).is_file(),tag
+    for src in sorted(root.rglob("*")):
+        if not src.is_file():
+            continue
+        path=str(src.relative_to(root))
+        assert path==native or path==rel+".pm" or (path.startswith(rel+"/") and path.endswith(".pm")),path
+        if path==native:
+            data=src.read_bytes()
+            assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62,path
+        dest=vendor/path
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(src,dest)
+print("Verified portable file hashes and overlaid six target-native XS modules.")

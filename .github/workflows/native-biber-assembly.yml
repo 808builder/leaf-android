@@ -53,6 +53,18 @@ jobs:
           run-id: 46959398225
           github-token: ${{ github.token }}
           path: /tmp/leaf-assembly/csv
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-params-util-x86_64-cli-verified
+          run-id: 46978878139
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-assembly/params
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-autovivification-x86_64-cli-verified
+          run-id: 46978878139
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-assembly/autovivification
       - name: Verify and assemble runtime inputs
         run: |
           set -euo pipefail
@@ -63,6 +75,9 @@ jobs:
           (cd clone/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd sub/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd csv/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd params/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd autovivification/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          bash -n "$GITHUB_WORKSPACE/experiments/biber-assembly/run-probes.sh"
           tar -xzf perl/compiled-runtime.tar.gz -C runtime
           tar -xzf portable/portable-biber-candidate.tar.gz -C payload
           python3 "$GITHUB_WORKSPACE/experiments/biber-assembly/assemble.py" /tmp/leaf-assembly
@@ -86,24 +101,7 @@ jobs:
             adb push /tmp/leaf-assembly/payload/. /data/local/tmp/leaf-assembly/payload/
             adb push experiments/biber-assembly/probe.pl /data/local/tmp/leaf-assembly/probe.pl
             adb shell chmod 755 /data/local/tmp/leaf-assembly/bin/perl
-            for module in Clone DateTime Encode List::MoreUtils::XS List::Util Scalar::Util Params::Util Params::Validate::XS Sort::Key Sub::Identify Sub::Name Text::BibTeX Text::CSV_XS Unicode::LineBreak Variable::Magic XML::LibXML XString autovivification; do
-              slug=$(printf "%s" "$module" | sed "s/::/-/g")
-              output="/tmp/leaf-assembly/results/module-$slug.txt"
-              # Separate interpreter per module. Expected missing modules are recorded,
-              # not silently counted as passes.
-              if adb shell 'cd /data/local/tmp/leaf-assembly && export HOME=$PWD LD_LIBRARY_PATH=$PWD/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=$PWD/payload/vendor:$PWD/lib/perl5/5.36.3/x86_64-android:$PWD/lib/perl5/5.36.3 &&bin/perl probe.pl '"$module" > "$output" 2>&1; then
-                echo "LOADED $module"
-              else
-                echo "FAILED $module"
-              fi
-              cat "$output"
-            done
-            grep -F '"loaded":true' /tmp/leaf-assembly/results/module-Encode.txt
-            grep -F '"loaded":true' /tmp/leaf-assembly/results/module-List-Util.txt
-            grep -F '"loaded":true' /tmp/leaf-assembly/results/module-Scalar-Util.txt
-            adb shell 'cd /data/local/tmp/leaf-assembly && export HOME=$PWD LD_LIBRARY_PATH=$PWD/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=$PWD/payload/vendor:$PWD/lib/perl5/5.36.3/x86_64-android:$PWD/lib/perl5/5.36.3 && bin/perl payload/bin/biber --version' > /tmp/leaf-assembly/results/biber-version.txt 2>&1 || { cat /tmp/leaf-assembly/results/biber-version.txt; exit 1; }
-            cat /tmp/leaf-assembly/results/biber-version.txt
-            grep -Fx 'biber version: 2.17' /tmp/leaf-assembly/results/biber-version.txt
+            bash experiments/biber-assembly/run-probes.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -9,3 +9,7 @@ Runs 46959398472 and 46959398225 succeeded after the ABI and inventory fixes. Th
 ## First actual startup result
 
 Run 46972366393 assembled the retained inputs and ran real Biber on the emulator. Clone, Sub::Identify, Sub::Name and Text::CSV_XS loaded in the combined runtime. Biber stopped because vendor Encode 3.16 shadowed target core Encode 3.17; List::Util/Scalar::Util failures also contaminated later probes. Exclude entire host wrapper families for libencode-perl and libscalar-list-utils-perl after verifying their target core counterparts exist, and record every exclusion. Do not suppress version checks. Run a fresh interpreter for each dependency to avoid cascading require failures; require core Encode, List::Util and Scalar::Util to load before attempting Biber startup. Missing native XS modules remain. No app changes.
+
+## Harness retry and additional verified modules
+
+Run 46978284690 successfully assembled the corrected payload and transferred it to Android, but the emulator action executes individual script lines in separate shells, so the multiline for loop failed before the probes or Biber started. Extract the entire test into a standalone Bash script and syntax-check it before emulator launch. No core wrapper runtime result yet. The Params::Util and autovivification jobs in 46978878139 succeeded and produced artifacts 15659211650 and 15660820037; incorporate those two hash-checked overlays with namespace and ELF checks. Remaining jobs and actual Biber startup remain unverified. No production changes.
