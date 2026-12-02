@@ -1,0 +1,81 @@
+name: Verify retained native Perl
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-perl-execution.yml'
+      - 'experiments/native-engine/perl-smoke.pl'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  execution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reserve disk on fresh runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          docker system prune -af || true
+          df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-perl-x86_64-unverified
+          run-id: 46787786471
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-perl
+      - name: Verify exact retained archive and runtime paths
+        run: |
+          cd /tmp/leaf-perl
+          echo '714a3f8fde94254d0d7bdedb3ff6c19106e9d39dab16daf9069a8edc87603e29  compiled-runtime.tar.gz' | sha256sum -c
+          mkdir stage
+          tar -xzf compiled-runtime.tar.gz -C stage
+          arch=stage/leaf-perl/lib/perl5/5.36.3/x86_64-android
+          test -f "$arch/Config.pm"
+          test -f "$arch/CORE/libperl.so"
+          test -f "$arch/auto/Digest/SHA/SHA.so"
+          test -f "$arch/auto/Encode/Encode.so"
+          test -f "$arch/auto/Unicode/Normalize/Normalize.so"
+          readelf -h -l -d stage/leaf-perl/bin/perl | tee results/elf.txt
+          grep -q '/system/bin/linker64' results/elf.txt
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise native Perl and core XS on fresh Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb shell mkdir -p /data/local/tmp/leaf-perl
+            adb push /tmp/leaf-perl/stage/leaf-perl/. /data/local/tmp/leaf-perl/
+            adb push experiments/native-engine/perl-smoke.pl /data/local/tmp/leaf-perl/smoke.pl
+            adb shell chmod 755 /data/local/tmp/leaf-perl/bin/perl
+            adb shell 'cd /data/local/tmp/leaf-perl && export HOME=/data/local/tmp/leaf-perl LD_LIBRARY_PATH=/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android:/data/local/tmp/leaf-perl/lib/perl5/5.36.3 && bin/perl smoke.pl' > /tmp/leaf-perl/results/emulator.txt 2>&1 || { cat /tmp/leaf-perl/results/emulator.txt; exit 1; }
+            cat /tmp/leaf-perl/results/emulator.txt
+            grep -F 'PASS: native Perl core XS functional tests' /tmp/leaf-perl/results/emulator.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-perl-execution-diagnostics
+          path: /tmp/leaf-perl/results/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-perl-x86_64-cli-verified
+          path: |
+            /tmp/leaf-perl/compiled-runtime.tar.gz
+            /tmp/leaf-perl/results/compiled-runtime.sha256
+          if-no-files-found: error

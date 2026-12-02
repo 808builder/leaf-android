@@ -1,0 +1,27 @@
+use strict;
+use warnings;
+use Config;
+use Digest::SHA qw(sha256_hex);
+use Encode qw(encode decode FB_CROAK);
+use Unicode::Normalize qw(NFC NFD);
+use File::Temp qw(tempfile);
+use JSON::PP;
+use Storable qw(nfreeze thaw);
+use DynaLoader;
+die "Unexpected Perl version: $]" unless $] eq '5.036003';
+die "Wrong target: $Config{archname}" unless $Config{archname} eq 'x86_64-android';
+die 'Wrong SHA256' unless sha256_hex('abc') eq 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+my $text = "caf\x{e9} \x{6771}\x{4eac}";
+my $bytes = encode('UTF-8',$text);
+my $copy=$bytes;
+die 'Encode round trip failed' unless decode('UTF-8',$copy,FB_CROAK) eq $text;
+die 'Normalize failed' unless NFC(NFD($text)) eq $text;
+my ($fh,$path) = tempfile('leaf-xs-XXXX',DIR=>'.',UNLINK=>1);
+binmode($fh); print {$fh} $bytes or die $!; close($fh) or die $!;
+open my $read,'<:raw',$path or die $!; local $/; my $data=<$read>; close $read;
+die 'File round trip failed' unless $data eq $bytes;
+die 'Storable round trip failed' unless thaw(nfreeze({name=>$text}))->{name} eq $text;
+die 'JSON round trip failed' unless JSON::PP->new->decode(JSON::PP->new->encode({name=>$text}))->{name} eq $text;
+for my $lib (@DynaLoader::dl_shared_objects) {print "XS: $lib\n";}
+print "Perl $] arch=$Config{archname}\n";
+print "PASS: native Perl core XS functional tests\n";

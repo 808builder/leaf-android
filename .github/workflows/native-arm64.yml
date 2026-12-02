@@ -1,0 +1,68 @@
+name: Native ARM64 compiler feasibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'experiments/native-engine/arm64-probe.sh'
+      - '.github/workflows/native-arm64.yml'
+permissions:
+  contents: read
+jobs:
+  android-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install cross compilation tools and pinned NDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config autoconf automake libtool libtool-bin bison gperf autoconf-archive curl zip unzip perl poppler-utils
+          command -v sdkmanager
+          echo "SDK: $ANDROID_HOME"
+          if [ ! -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang" ]; then
+            sdkmanager 'ndk;27.2.12479018'
+          fi
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup show
+      - name: Prepare vcpkg at Tectonic's pinned upstream revision
+        run: |
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg /tmp/leaf-vcpkg
+          git -C /tmp/leaf-vcpkg checkout --detach a62ce77d56ee07513b4b67de1ec2daeaebfae51a
+          /tmp/leaf-vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          echo 'VCPKG_ROOT=/tmp/leaf-vcpkg' >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        id: native-cache
+        with:
+          path: ~/.cache/leaf-vcpkg-arm64
+          key: leaf-vcpkg-a62ce77-ndk27c-arm64-android-v1
+      - name: Cross compile native Android Tectonic executable
+        run: bash experiments/native-engine/arm64-probe.sh /tmp/leaf-native-arm64
+      - uses: actions/cache/save@v4
+        if: always() && steps.native-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/leaf-vcpkg-arm64
+          key: leaf-vcpkg-a62ce77-ndk27c-arm64-android-v1
+      - name: Publish compiled native executable before emulator testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-tectonic-arm64-unverified
+          path: |
+            /tmp/leaf-native-arm64/bin/
+            /tmp/leaf-native-arm64/results/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-arm64-build-diagnostics
+          path: /tmp/leaf-native-arm64/results/
+          if-no-files-found: warn
