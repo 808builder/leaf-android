@@ -9,6 +9,22 @@ manifest=json.loads((base/"portable/results/payload-manifest.json").read_text())
 for key,meta in manifest["files"].items():
     path=payload/key
     assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==meta["sha256"],key
+# Keep core XS and their Perl wrappers from the same runtime. The host
+# packages were Encode 3.16 and Scalar-List-Utils 1.61; target Perl ships
+# its own versions. Remove the entire host wrapper families, not individual
+# version checks. Retain licenses and record exactly which files were removed.
+core=base/"runtime/leaf-perl/lib/perl5/5.36.3"
+roots=[core/"x86_64-android",core]
+for required in ("Encode.pm","List/Util.pm","Scalar/Util.pm",
+                 "auto/Encode/Encode.so","auto/List/Util/Util.so"):
+    assert any((root/required).is_file() for root in roots),required
+removed=[]
+for key,meta in manifest["files"].items():
+    if key.startswith("vendor/") and meta["package"].split(":")[0] in {"libencode-perl","libscalar-list-utils-perl"}:
+        (payload/key).unlink()
+        removed.append(key)
+assert {"vendor/Encode.pm","vendor/List/Util.pm"}<=set(removed),removed
+(base/"results/core-wrapper-exclusions.json").write_text(json.dumps(sorted(removed),indent=2)+"\n")
 for tag,expected in {
     "clone":["Clone.pm","auto/Clone/Clone.so"],
     "sub":["Sub/Identify.pm","Sub/Name.pm","auto/Sub/Identify/Identify.so","auto/Sub/Name/Name.so"],
