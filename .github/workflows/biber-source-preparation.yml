@@ -24,21 +24,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends biber poppler-utils fontconfig fonts-dejavu-core
-          sudo python3 - <<'PY'
-          from pathlib import Path
-          # Ubuntu 22.04 hosted runners use conventional .list apt sources.
-          files=[Path('/etc/apt/sources.list'),*Path('/etc/apt/sources.list.d').glob('*.list')]
-          rows=[]
-          for f in files:
-              if not f.is_file():continue
-              for line in f.read_text().splitlines():
-                  line=line.strip()
-                  if line.startswith('deb ') and ('jammy' in line) and ('ubuntu' in line):
-                      rows.append('deb-src '+line[4:])
-          assert rows, 'No matching Ubuntu source indexes'
-          Path('/etc/apt/sources.list.d/leaf-biber-sources.list').write_text('\n'.join(sorted(set(rows)))+'\n')
-          PY
+          # The runner's Ubuntu sources use deb822 .sources files. Create
+          # explicit source indexes for the same signed Jammy archive.
+          printf '%s\n' \
+            'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu jammy main restricted universe multiverse' \
+            'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu jammy-updates main restricted universe multiverse' \
+            'deb-src [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://azure.archive.ubuntu.com/ubuntu jammy-security main restricted universe multiverse' \
+            | sudo tee /etc/apt/sources.list.d/leaf-biber-sources.list
           sudo apt-get update
+      - name: Verify Biber source index
+        run: |
+          apt-cache showsrc biber | grep -F 'Version: 2.17-2'
       - name: Resolve traced modules to exact Debian source packages
         run: |
           python3 experiments/biber-port/source-plan.py /tmp/leaf-biber-trace /tmp/leaf-biber-plan

@@ -35,6 +35,7 @@ EOF
 python3 - <<'PY'
 from pathlib import Path
 p=Path("doio.c")
+p.chmod(p.stat().st_mode | 0o200)
 text=p.read_text()
 anchor='#include "perl.h"'
 assert text.count(anchor)==1

@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'experiments/native-engine/**'
+      - 'experiments/native-engine/android-probe.sh'
+      - 'experiments/native-engine/ndk-tools.sh'
+      - 'experiments/native-engine/host-probe.sh'
+      - 'experiments/native-engine/biber-inventory.py'
       - '.github/workflows/native-engine.yml'
 permissions:
   contents: read
