@@ -5,3 +5,7 @@ Retained Perl run 46816015421 passed core XS tests on Android x86_64 and produce
 ## Clone verified; next parallel dependency gate
 
 Run 46928471446 passed every step, including functional Clone 0.45 cycle and alias tests on Android. Verified artifact 15631864212. The new subroutine dependency gate uses the retained exact source distributions for Sub::Identify 0.14 and Sub::Name 0.26, using the same target-only linkage and one emulator for both. Tests cover actual native subroutine introspection, renaming and invocation. No app changes; not full Biber. Both modules must pass before the gate is considered verified.
+
+## Vendor batch and baseline closure audit
+
+At the next check the Sub commit 2f94733b88d0177eeaee4f668ba0bfecc6dad65e was on main but no associated Actions run was returned. Extend that same workflow with an independent Text::CSV_XS 1.47 job, preserving the Sub gate and allowing either job to fail independently. Before building CSV, inventory target Perl's module and shared-object paths against the retained 301-module/35-extension Biber trace. The resulting JSON distinguishes baseline files present from missing; presence is not runtime compatibility. CSV tests quoted fields, Unicode, line breaks, and multiple CRLF records. Neither the Sub modules nor CSV is verified until the actual Android tests succeed. Full Biber and production integration remain unverified.
