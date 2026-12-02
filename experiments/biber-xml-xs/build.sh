@@ -34,13 +34,38 @@ for arg in "${xmlc[@]}" "${xmll[@]}"; do
 done
 maps=(-typemap "$typemap")
 if [ -f typemap ]; then maps+=(-typemap "$PWD/typemap"); fi
+# libxml2 2.15 uses const xmlChar* for these hash callback arguments.
+# Change only the three compiler-diagnosed callback declarations/definitions.
+# Keep incompatible-pointer and implicit-declaration errors enabled.
+python3 - "$results" <<'PY'
+import difflib,pathlib,re,sys
+results=pathlib.Path(sys.argv[1])
+names=("PmmRegistryDumpHashScanner","PmmRegistryHashDeallocator","PmmRegistryHashCopier")
+counts={name:0 for name in names}
+patch=[]
+for p in sorted(pathlib.Path(".").glob("perl-libxml-mm.*")):
+    if p.suffix not in {".c",".h"}: continue
+    original=p.read_text()
+    text=original
+    for name in names:
+        pattern=r"(\b"+name+r"\s*\([^()]*?)(?<!const )\bxmlChar\s*\*([^()]*\))"
+        text,n=re.subn(pattern,r"\1const xmlChar *\2",text)
+        counts[name]+=n
+    if text!=original:
+        p.chmod(p.stat().st_mode|0o200)
+        p.write_text(text)
+        patch.extend(difflib.unified_diff(original.splitlines(True),text.splitlines(True),fromfile=str(p),tofile=str(p)))
+assert all(counts.values()),counts
+(results/"hash-callback-const.patch").write_text("".join(patch))
+print("Adjusted callback declarations/definitions:",counts)
+PY
 # LibXML.xs includes its subsidiary XS definitions. Generate C using host
 # xsubpp only; no host configure/test executable can set target features.
 xsubpp "${maps[@]}" LibXML.xs > "$base/LibXML-generated.c"
 mapfile -t helper < <(find . -maxdepth 1 -type f -name '*.c' ! -name 'LibXML.c' | sort)
 printf '%s\n' "${helper[@]}" > "$results/helper-c-files.txt"
 "$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \
-  -I"$core" -I"$PWD" "${xmlc[@]}" "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
+  -I"$core" -I"$PWD" "${xmlc[@]}" -Wno-compound-token-split-by-macro "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
   "$base/LibXML-generated.c" "${helper[@]}" -L"$core" -lperl \
   "${xmll[@]}" -lm -Wl,--no-undefined -o "$out/auto/XML/LibXML/LibXML.so"
 "$bin/llvm-readelf" -h -d "$out/auto/XML/LibXML/LibXML.so" | tee "$results/elf.txt"
