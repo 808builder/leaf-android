@@ -13,3 +13,7 @@ Run 46959398472 passed native libxml2 2.15.0 C smoke test. Run 46979505601 confi
 ## Callback type compatibility
 
 Run 46989334209 reached real target C compilation, stopping on exactly three incompatible callback signatures in perl-libxml-mm.c: PmmRegistryDumpHashScanner, PmmRegistryHashDeallocator and PmmRegistryHashCopier use mutable xmlChar pointers where the pinned libxml2 2.15 headers require const xmlChar pointers. Adjust only these named signatures in the source and header, require all three to match, save a unified diff and retain compiler type errors. Suppress the unrelated compound-token split macro warning noise only. This is a controlled-fixture candidate patch, not a security update or a verified build. Any subsequent errors remain failures.
+
+## Companion bootstrap linkage
+
+Run 46993903021 applied all three callback changes and reached final linking. The only reported unresolved symbol was boot_XML__LibXML__Devel, referenced by boot_XML__LibXML. Locate exactly one XS translation unit declaring XML::LibXML::Devel in the retained distribution, generate its C with the same typemaps, check the generated bootstrap symbol and link it into LibXML.so alongside the main generated C. No stub or undefined-symbol relaxation. The candidate remains experimental until Android execution succeeds; no app changes.

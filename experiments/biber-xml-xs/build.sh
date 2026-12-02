@@ -62,11 +62,18 @@ PY
 # LibXML.xs includes its subsidiary XS definitions. Generate C using host
 # xsubpp only; no host configure/test executable can set target features.
 xsubpp "${maps[@]}" LibXML.xs > "$base/LibXML-generated.c"
-mapfile -t helper < <(find . -maxdepth 1 -type f -name '*.c' ! -name 'LibXML.c' | sort)
+# LibXML's bootstrap calls the separate XML::LibXML::Devel bootstrap.
+# Generate that translation unit from the same retained distribution.
+mapfile -t devel < <(find . -type f -name '*.xs' -exec grep -lE '^[[:space:]]*MODULE[[:space:]]*=[[:space:]]*XML::LibXML::Devel([[:space:]]|$)' {} +)
+test "${#devel[@]}" -eq 1
+printf '%s\n' "${devel[0]}" | tee "$results/devel-xs-path.txt"
+xsubpp "${maps[@]}" "${devel[0]}" > "$base/Devel-generated.c"
+grep -Fq 'boot_XML__LibXML__Devel' "$base/Devel-generated.c"
+mapfile -t helper < <(find . -maxdepth 1 -type f -name '*.c' ! -name 'LibXML.c' ! -name 'Devel.c' | sort)
 printf '%s\n' "${helper[@]}" > "$results/helper-c-files.txt"
 "$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \
   -I"$core" -I"$PWD" "${xmlc[@]}" -Wno-compound-token-split-by-macro "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
-  "$base/LibXML-generated.c" "${helper[@]}" -L"$core" -lperl \
+  "$base/LibXML-generated.c" "$base/Devel-generated.c" "${helper[@]}" -L"$core" -lperl \
   "${xmll[@]}" -lm -Wl,--no-undefined -o "$out/auto/XML/LibXML/LibXML.so"
 "$bin/llvm-readelf" -h -d "$out/auto/XML/LibXML/LibXML.so" | tee "$results/elf.txt"
 grep -q 'Advanced Micro Devices X86-64' "$results/elf.txt"
