@@ -1,0 +1,17 @@
+use strict;
+use warnings;
+use Clone qw(clone);
+use Scalar::Util qw(refaddr);
+my $version = shift @ARGV;
+die "unexpected version $Clone::VERSION" unless "$Clone::VERSION" eq $version;
+die "unexpected module $INC{'Clone.pm'}" unless $INC{'Clone.pm'} =~ m{/vendor/Clone\.pm$};
+my $child = { values => [1, 2, 3] };
+my $input = { a => $child, b => $child };
+$input->{self} = $input;
+my $copy = clone($input);
+die "not a deep clone" if refaddr($input) == refaddr($copy) || refaddr($child) == refaddr($copy->{a});
+die "lost sharing" unless refaddr($copy->{a}) == refaddr($copy->{b});
+die "lost cycle" unless refaddr($copy) == refaddr($copy->{self});
+$copy->{a}{values}[0] = 99;
+die "mutated original" unless $input->{a}{values}[0] == 1;
+print "PASS: native Clone XS $Clone::VERSION\n";
