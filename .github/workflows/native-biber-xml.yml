@@ -41,20 +41,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/leaf-xml/{triplets,results,bin}
-          cat > /tmp/leaf-xml/triplets/leaf-x64-android.cmake <<'EOF'
-          set(VCPKG_TARGET_ARCHITECTURE x64)
-          set(VCPKG_CRT_LINKAGE dynamic)
-          set(VCPKG_LIBRARY_LINKAGE static)
-          set(VCPKG_CMAKE_SYSTEM_NAME Android)
-          set(VCPKG_CMAKE_SYSTEM_VERSION 28)
-          EOF
           root=/tmp/leaf-xml-vcpkg
-          "$root/vcpkg" install libxml2 --triplet leaf-x64-android --overlay-triplets=/tmp/leaf-xml/triplets 2>&1 | tee /tmp/leaf-xml/results/vcpkg.txt
+          "$root/vcpkg" install libxml2 --triplet x64-android 2>&1 | tee /tmp/leaf-xml/results/vcpkg.txt
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$bin/llvm-readelf" -h "$root/installed/x64-android/lib/libxml2.a" > /tmp/leaf-xml/results/library-elf.txt
+          grep -q 'Advanced Micro Devices X86-64' /tmp/leaf-xml/results/library-elf.txt
+          if grep -E 'Machine:.*(ARM|AArch64|Intel 80386)' /tmp/leaf-xml/results/library-elf.txt; then exit 1; fi
           cmake -S experiments/biber-xml -B /tmp/leaf-xml/build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$root/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DVCPKG_TARGET_TRIPLET=leaf-x64-android \
-            -DVCPKG_OVERLAY_TRIPLETS=/tmp/leaf-xml/triplets \
+            -DVCPKG_TARGET_TRIPLET=x64-android \
             -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release
           cmake --build /tmp/leaf-xml/build --verbose
           cp /tmp/leaf-xml/build/leaf-xml-probe /tmp/leaf-xml/bin/
@@ -64,7 +60,7 @@ jobs:
           grep -q '/system/bin/linker64' /tmp/leaf-xml/results/elf.txt
           cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so" /tmp/leaf-xml/bin/
           (cd /tmp/leaf-xml/bin && sha256sum *) > /tmp/leaf-xml/results/bin-sha256.txt
-          tar -czf /tmp/leaf-xml/target-xml-prefix.tar.gz -C "$root/installed" leaf-x64-android
+          tar -czf /tmp/leaf-xml/target-xml-prefix.tar.gz -C "$root/installed" x64-android
           sha256sum /tmp/leaf-xml/target-xml-prefix.tar.gz > /tmp/leaf-xml/results/prefix-sha256.txt
       - uses: actions/upload-artifact@v4
         with:

@@ -9,3 +9,7 @@ Run 46928471446 passed every step, including functional Clone 0.45 cycle and ali
 ## Vendor batch and baseline closure audit
 
 At the next check the Sub commit 2f94733b88d0177eeaee4f668ba0bfecc6dad65e was on main but no associated Actions run was returned. Extend that same workflow with an independent Text::CSV_XS 1.47 job, preserving the Sub gate and allowing either job to fail independently. Before building CSV, inventory target Perl's module and shared-object paths against the retained 301-module/35-extension Biber trace. The resulting JSON distinguishes baseline files present from missing; presence is not runtime compatibility. CSV tests quoted fields, Unicode, line breaks, and multiple CRLF records. Neither the Sub modules nor CSV is verified until the actual Android tests succeed. Full Biber and production integration remain unverified.
+
+## Audit fix
+
+Run 46949739741 and the Sub job in 46950572284 succeeded. CSV job stopped in inventory because a Perl %INC key was absolute, before CSV compilation. Normalize only recognized Jammy Perl paths to relative keys; explicitly record other absolute or traversal keys as unmapped, rather than trying to resolve host paths on Android. No unverified module is counted as present. Retry CSV.
