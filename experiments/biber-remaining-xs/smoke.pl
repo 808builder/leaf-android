@@ -16,12 +16,13 @@ if ($module eq "Unicode::LineBreak") {
     die "missing line break" unless @lines>1;
     die "lost text" unless join("",@lines)=~/alpha.*beta.*gamma/s;
 } elsif ($module eq "Sort::Key") {
-    my @keys=Sort::Key::keysort { $_->[0] } ([3,"c"],[1,"a"],[2,"b"]);
+    my @keys=Sort::Key::keysort(sub { $_->[0] }, [3,"c"],[1,"a"],[2,"b"]);
     die "wrong sort" unless join("",map {$_->[1]} @keys) eq "abc";
 } elsif ($module eq "List::MoreUtils::XS") {
     require List::MoreUtils;
     die "wrong unique" unless join(",",List::MoreUtils::uniq(1,2,1,3)) eq "1,2,3";
 } elsif ($module eq "Params::Validate::XS") {
+    $ENV{PARAMS_VALIDATE_IMPLEMENTATION}="XS";
     require Params::Validate;
     my %result=Params::Validate::validate([a=>42],{a=>{type=>Params::Validate::SCALAR()}});
     die "validation result" unless $result{a}==42;

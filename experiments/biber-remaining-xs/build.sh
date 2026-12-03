@@ -21,6 +21,10 @@ cd "$base/source"
 find . -type f | sort > "$results/source-files.txt"
 # Select XS by declared module, not ambiguous filename.
 mapfile -t xs < <(find . -type f -name '*.xs' ! -path './t/*' -exec grep -lE "^[[:space:]]*MODULE[[:space:]]*=[[:space:]]*$module([[:space:]]|$)" {} +)
+if [ "$module" = Unicode::LineBreak ] && [ "${#xs[@]}" -eq 0 ]; then
+  mapfile -t xs < <(find . -type f -name LineBreak.xs ! -path './t/*')
+fi
+printf "%s\n" "${xs[@]}" | tee "$results/selected-xs.txt"
 test "${#xs[@]}" -eq 1
 xsdir="$(realpath "$(dirname "${xs[0]}")")"
 maps=(-typemap "$typemap")
@@ -29,19 +33,58 @@ for localmap in "$PWD/typemap" "$xsdir/typemap"; do
 done
 includes=(-I"$core" -I"$PWD" -I"$xsdir" -I"$PWD/include")
 extra=()
-if [ "$module" = Unicode::LineBreak ]; then
-  # The authenticated upstream tarball includes a bundled Sombok. Use its
-  # full original Unicode tables and algorithm rather than a stub.
-  # Build with upstream's supported no-libthai configuration for this gate;
-  # Thai dictionary segmentation is explicitly not covered.
-  test -f sombok/include/sombok.h
-  test -f sombok/lib/8.0.0.c
-  includes+=(-I"$PWD/sombok/include")
-  for file in 8.0.0 break charprop gcstring linebreak southeastasian utf8 utils; do
-    test -f "sombok/lib/$file.c"
-    extra+=("$PWD/sombok/lib/$file.c")
-  done
-fi
+case "$module" in
+ Params::Validate::XS)
+  test -f c/ppport.h
+  includes+=(-I"$PWD/c")
+  mapfile -t helpers < <(find c -maxdepth 1 -type f -name '*.c' | sort)
+  extra+=("${helpers[@]}")
+  ;;
+ List::MoreUtils::XS)
+  # Inspect upstream configuration without using host-generated values for Android.
+  cp Makefile.PL "$results/Makefile.PL.txt"
+  grep -R -n -E 'LMUconfig\.h|check_(header|func|type|member|decl)|define_var' Makefile.PL inc 2>/dev/null > "$results/config-probes.txt" || true
+  if [ ! -f LMUconfig.h ]; then
+    echo "Target-specific LMUconfig.h not generated; see configuration inventory" >&2
+    exit 1
+  fi
+  ;;
+ Unicode::LineBreak)
+  # Ubuntu separates Sombok into its own source distribution. Download from
+  # signed Jammy source indexes in a clean container, then build on the host
+  # with the Android NDK, never using host library binaries.
+  mkdir -p "$base/sombok-source" "$base/sombok-prefix"
+  docker run --rm -v "$base/sombok-source:/out" ubuntu:22.04 bash -ec '
+    printf "%s\n" "deb-src http://archive.ubuntu.com/ubuntu jammy main universe" > /etc/apt/sources.list.d/leaf-sources.list
+    apt-get update -qq
+    cd /out
+    apt-get source --download-only --only-source sombok
+  '
+  sudo chown -R "$(id -u):$(id -g)" "$base/sombok-source"
+  (cd "$base/sombok-source" && sha256sum *) > "$results/sombok-source-sha256.txt"
+  mapfile -t sombok_dsc < <(find "$base/sombok-source" -maxdepth 1 -name '*.dsc')
+  test "${#sombok_dsc[@]}" -eq 1
+  dpkg-source -x "${sombok_dsc[0]}" "$base/sombok"
+  cp "$base/sombok/debian/copyright" "$results/sombok-copyright.txt"
+  (
+    cd "$base/sombok"
+    test -x configure || autoreconf -fi
+    ./configure --help > "$results/sombok-configure-help.txt"
+    mkdir -p "$base/empty-pkgconfig"
+    export PKG_CONFIG_LIBDIR="$base/empty-pkgconfig" PKG_CONFIG_PATH=""
+    export CC="$bin/x86_64-linux-android28-clang" AR="$bin/llvm-ar" RANLIB="$bin/llvm-ranlib" CFLAGS="-O2 -fPIC"
+    ./configure --build="$(gcc -dumpmachine)" --host=x86_64-linux-android --prefix="$base/sombok-prefix" --disable-shared --enable-static 2>&1 | tee "$results/sombok-configure.txt"
+    make -j2
+    make install
+  )
+  test -f "$base/sombok-prefix/lib/libsombok.a"
+  "$bin/llvm-readelf" -h "$base/sombok-prefix/lib/libsombok.a" > "$results/sombok-elf.txt"
+  grep -q 'Advanced Micro Devices X86-64' "$results/sombok-elf.txt"
+  if grep -E 'Machine:.*(ARM|AArch64|Intel 80386)' "$results/sombok-elf.txt"; then exit 1; fi
+  includes+=(-I"$base/sombok-prefix/include")
+  extra+=("$base/sombok-prefix/lib/libsombok.a")
+  ;;
+esac
 # Any generated-header dependency or missing helper is a real gate failure.
 xsubpp "${maps[@]}" "${xs[0]}" > "$base/generated.c"
 "$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \

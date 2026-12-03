@@ -65,7 +65,7 @@ jobs:
       - name: Prepare exact runtime and compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends perl libperl-dev dpkg-dev
+          sudo apt-get install -y --no-install-recommends perl libperl-dev dpkg-dev autoconf automake libtool pkg-config make gcc
           cd /tmp/leaf-xs
           echo '714a3f8fde94254d0d7bdedb3ff6c19106e9d39dab16daf9069a8edc87603e29  compiled-runtime.tar.gz' | sha256sum -c
           mkdir runtime
