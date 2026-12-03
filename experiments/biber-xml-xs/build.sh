@@ -72,7 +72,7 @@ grep -Fq 'boot_XML__LibXML__Devel' "$base/Devel-generated.c"
 mapfile -t helper < <(find . -maxdepth 1 -type f -name '*.c' ! -name 'LibXML.c' ! -name 'Devel.c' | sort)
 printf '%s\n' "${helper[@]}" > "$results/helper-c-files.txt"
 "$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \
-  -I"$core" -I"$PWD" "${xmlc[@]}" -Wno-compound-token-split-by-macro "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
+  -I"$core" -I"$PWD" -DHAVE_UTF8 "${xmlc[@]}" -Wno-compound-token-split-by-macro "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
   "$base/LibXML-generated.c" "$base/Devel-generated.c" "${helper[@]}" -L"$core" -lperl \
   "${xmll[@]}" -lm -Wl,--no-undefined -o "$out/auto/XML/LibXML/LibXML.so"
 "$bin/llvm-readelf" -h -d "$out/auto/XML/LibXML/LibXML.so" | tee "$results/elf.txt"

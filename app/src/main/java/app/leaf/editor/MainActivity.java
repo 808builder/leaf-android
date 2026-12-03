@@ -80,14 +80,14 @@ public class MainActivity extends Activity {
   if(importingPack)return;
   if(compiler!=null){compiler.cancel();return;}
   if(project==null||!save())return;
-  if(OfflineSetup.available(this)&&!new RuntimePacks(getFilesDir()).enabled()){
+  if(!BuildConfig.NATIVE_PREVIEW&&OfflineSetup.available(this)&&!new RuntimePacks(getFilesDir()).enabled()){
    prepareOfflineRuntime();return;
   }
   try{
    if(source!=null)try{revisions.checkpoint(project.getName(),relative(source),source,true);}catch(IOException e){android.util.Log.w("Leaf","Revision checkpoint unavailable",e);}
    editor.setEnabled(false);keys.setEnabled(false);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
-   compileButton.setText("Cancel");status.setText("Compiling locally…");
+   compileButton.setText("Cancel");status.setText(BuildConfig.NATIVE_PREVIEW?"Compiling with experimental native XeTeX…":"Compiling locally…");
    compiler=new LocalCompiler(this,project,main,pdfFile(),(pdf,log)->{
     Map<String,List<String>> missing=compiler==null?Collections.emptyMap():compiler.missingPacks();
     compiler=null;compileLog=log;unlock();

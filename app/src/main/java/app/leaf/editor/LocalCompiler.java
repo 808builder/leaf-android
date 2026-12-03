@@ -27,6 +27,7 @@ final class LocalCompiler {
   synchronized(missingByPack){if(texFailed)for(Map.Entry<String,Set<String>> e:missingByPack.entrySet())result.put(e.getKey(),new ArrayList<>(e.getValue()));}
   return result;
  }
+ private NativePreviewCompiler nativePreview;
  private WebView web;
  private FileOutputStream stream;
  private long written;
@@ -35,7 +36,7 @@ final class LocalCompiler {
 
  LocalCompiler(Activity a,File project,File main,File output,Callback callback)throws Exception {
   this.activity=a;this.project=project;this.output=output;this.callback=callback;
-  runtime=new RuntimePacks(a.getFilesDir()).snapshot();
+  runtime=BuildConfig.NATIVE_PREVIEW?null:new RuntimePacks(a.getFilesDir()).snapshot();
   temp=new File(output.getParentFile(),"compile-"+UUID.randomUUID()+".tmp");
   collect(project);
   // Finder/ZIP metadata must not change the effective LaTeX working directory.
@@ -77,6 +78,17 @@ final class LocalCompiler {
   for(File f:entries){if(f.isDirectory())collect(f);else if(!f.getName().startsWith(".leaf-save-"))files.add(f);}
  }
  void start()throws IOException{
+  if(BuildConfig.NATIVE_PREVIEW){
+   nativePreview=new NativePreviewCompiler(activity.getApplicationContext(),workingRoot,jobMain(),new ArrayList<>(files));
+   handler.postDelayed(timeout,180000);
+   new Thread(()->{
+    try{
+     String log=nativePreview.run(temp);
+     handler.post(()->complete(true,log));
+    }catch(Exception e){handler.post(()->complete(false,"Leaf native preview: FAILED\n"+e.getMessage()));}
+   },"LeafNativeCompiler").start();
+   return;
+  }
   stream=new FileOutputStream(temp);
   web=new WebView(activity);
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -169,6 +181,7 @@ final class LocalCompiler {
  void cancel(){complete(false,"Compilation cancelled.");}
  private synchronized void complete(boolean ok,String log){
   if(stopped)return;stopped=true;handler.removeCallbacks(timeout);
+  if(nativePreview!=null)nativePreview.cancel();
   if(web!=null){web.removeJavascriptInterface("LeafCompiler");web.stopLoading();web.destroy();web=null;}
   try{
    if(stream!=null)stream.close();
@@ -188,6 +201,6 @@ final class LocalCompiler {
     log+="\n\nOptional font resources requested: "+String.join(", ",entry.getValue())+"\nInstall "+entry.getKey()+".zip from the matching runtime catalog and compile again.\n";
    }
   }
-  temp.delete();callback.done(ok?output:null,(runtime==null?"Runtime: bundled\n":"Runtime: installed packs\n")+(ok?log:figureDiagnostics(log)));
+  temp.delete();callback.done(ok?output:null,(BuildConfig.NATIVE_PREVIEW?"Runtime: native Tectonic preview (limited offline cache)\n":runtime==null?"Runtime: bundled\n":"Runtime: installed packs\n")+(ok?log:figureDiagnostics(log)));
  }
 }

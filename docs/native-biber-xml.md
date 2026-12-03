@@ -21,3 +21,7 @@ Run 46993903021 applied all three callback changes and reached final linking. Th
 ## Android load verified, functional parsing not yet verified
 
 Run 46999104537 passed native compilation and linking, transferred the real shared object to Android, and reached the final XPath assertion after loading the correct XML::LibXML wrapper and XS. The original compound assertion did not distinguish node count from text decoding. Split the checks: ASCII namespace/entity fixture, explicit UTF-8 byte input with an XML encoding declaration, and XML character references. Print actual XPath count, namespace and Unicode code points; compare exact expected text without lossy decoding or accepting mojibake. The old test failed and the new tests have not run yet. No production changes.
+
+## Unicode configuration fix
+
+Run 47016634005 passed ASCII XPath, namespace and entity checks. UTF-8 bytes were returned with the Perl UTF8 flag unset (C3 AD instead of U+00ED). The source's Perl Unicode conversion is guarded by HAVE_UTF8, normally supplied by Makefile.PL; the direct cross-build omitted it. Define HAVE_UTF8 and rerun the unchanged exact codepoint assertions. Source reference: https://sources.debian.org/src/libxml-libxml-perl/2.0207%2Bdfsg%2Breally%2B2.0134-1%2Bdeb12u1/perl-libxml-mm.c . No permissive decode workaround. Functional Unicode remains unverified until the test passes.
