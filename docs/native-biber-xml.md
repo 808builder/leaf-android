@@ -25,3 +25,7 @@ Run 46999104537 passed native compilation and linking, transferred the real shar
 ## Unicode configuration fix
 
 Run 47016634005 passed ASCII XPath, namespace and entity checks. UTF-8 bytes were returned with the Perl UTF8 flag unset (C3 AD instead of U+00ED). The source's Perl Unicode conversion is guarded by HAVE_UTF8, normally supplied by Makefile.PL; the direct cross-build omitted it. Define HAVE_UTF8 and rerun the unchanged exact codepoint assertions. Source reference: https://sources.debian.org/src/libxml-libxml-perl/2.0207%2Bdfsg%2Breally%2B2.0134-1%2Bdeb12u1/perl-libxml-mm.c . No permissive decode workaround. Functional Unicode remains unverified until the test passes.
+
+## Unicode verified
+
+Run 47045055250 succeeded. The HAVE_UTF8 flag restored the correct UTF8 flag and codepoint U+00ED for both byte input and character references; ASCII, entity decoding and namespace XPath also passed. Retained verified artifact 15690293033. Link dependencies are target Perl and Android system libm/libdl/libc. This verifies the controlled XML fixture, not general security or production readiness. Next integrate into the Biber startup gate.

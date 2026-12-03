@@ -45,7 +45,7 @@ for tag,expected in {
             assert str(path.relative_to(root)) in expected,("Unreviewed vendor file",str(path))
 # Additional individually verified distributions may have support wrappers.
 # Restrict overlays to their own namespace and expected single target ELF.
-for tag,rel in {"params":"Params/Util","autovivification":"autovivification"}.items():
+for tag,rel in {"params":"Params/Util","autovivification":"autovivification","xstring":"XString"}.items():
     root=base/tag/"vendor"
     native="auto/"+rel+"/"+rel.split("/")[-1]+".so"
     assert (root/(rel+".pm")).is_file() and (root/native).is_file(),tag
@@ -60,4 +60,15 @@ for tag,rel in {"params":"Params/Util","autovivification":"autovivification"}.it
         dest=vendor/path
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(src,dest)
-print("Verified portable file hashes and overlaid six target-native XS modules.")
+# The XML binding artifact contains only the target shared object. Its
+# exact 2.0134 wrappers come from the already hash-verified portable payload.
+root=base/"xml/vendor"
+relative="auto/XML/LibXML/LibXML.so"
+assert sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())==[relative]
+assert (vendor/"XML/LibXML.pm").is_file()
+data=(root/relative).read_bytes()
+assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62
+dest=vendor/relative
+dest.parent.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(root/relative,dest)
+print("Verified portable file hashes and overlaid eight target-native XS modules.")

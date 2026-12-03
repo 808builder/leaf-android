@@ -65,6 +65,18 @@ jobs:
           run-id: 46978878139
           github-token: ${{ github.token }}
           path: /tmp/leaf-assembly/autovivification
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-xstring-x86_64-cli-verified
+          run-id: 46978878139
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-assembly/xstring
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-xml-xs-x86_64-cli-verified
+          run-id: 47045055250
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-assembly/xml
       - name: Verify and assemble runtime inputs
         run: |
           set -euo pipefail
@@ -77,6 +89,8 @@ jobs:
           (cd csv/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd params/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd autovivification/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd xstring/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd xml/vendor && sha256sum -c ../results/vendor-sha256.txt)
           bash -n "$GITHUB_WORKSPACE/experiments/biber-assembly/run-probes.sh"
           tar -xzf perl/compiled-runtime.tar.gz -C runtime
           tar -xzf portable/portable-biber-candidate.tar.gz -C payload
