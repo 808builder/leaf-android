@@ -17,3 +17,7 @@ Run 46989334209 reached real target C compilation, stopping on exactly three inc
 ## Companion bootstrap linkage
 
 Run 46993903021 applied all three callback changes and reached final linking. The only reported unresolved symbol was boot_XML__LibXML__Devel, referenced by boot_XML__LibXML. Locate exactly one XS translation unit declaring XML::LibXML::Devel in the retained distribution, generate its C with the same typemaps, check the generated bootstrap symbol and link it into LibXML.so alongside the main generated C. No stub or undefined-symbol relaxation. The candidate remains experimental until Android execution succeeds; no app changes.
+
+## Android load verified, functional parsing not yet verified
+
+Run 46999104537 passed native compilation and linking, transferred the real shared object to Android, and reached the final XPath assertion after loading the correct XML::LibXML wrapper and XS. The original compound assertion did not distinguish node count from text decoding. Split the checks: ASCII namespace/entity fixture, explicit UTF-8 byte input with an XML encoding declaration, and XML character references. Print actual XPath count, namespace and Unicode code points; compare exact expected text without lossy decoding or accepting mojibake. The old test failed and the new tests have not run yet. No production changes.
