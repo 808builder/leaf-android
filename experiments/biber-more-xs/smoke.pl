@@ -19,12 +19,19 @@ if ($module eq "Params::Util") {
     die "hash check" unless Params::Util::_HASH($h) == $h;
     die "wrong type accepted" if defined Params::Util::_ARRAY($h);
 } elsif ($module eq "Variable::Magic") {
+    $|=1;
+    print "magic: loaded\n";
     my $calls=0;
     my $wiz=Variable::Magic::wizard(set=>sub {$calls++; return 0});
+    print "magic: wizard created\n";
     my $value=0;
     Variable::Magic::cast($value,$wiz);
+    print "magic: cast\n";
     $value=42;
+    print "magic: callback returned\n";
     die "magic callback did not run" unless $calls==1 && $value==42;
+    Variable::Magic::dispell($value,$wiz);
+    print "magic: dispelled\n";
 } elsif ($module eq "autovivification") {
     my $test=eval q{no autovivification; my $h; my $v=$h->{a}{b}; !defined($h) && !defined($v)};
     die "autovivification check: $@" unless $test;

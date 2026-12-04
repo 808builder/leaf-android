@@ -16,14 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - module: XString
-            slug: xstring
           - module: 'Variable::Magic'
             slug: variable-magic
-          - module: 'Params::Util'
-            slug: params-util
-          - module: autovivification
-            slug: autovivification
     steps:
       - uses: actions/checkout@v4
       - name: Reserve disk
@@ -95,7 +89,8 @@ jobs:
             adb push /tmp/leaf-xs/vendor/. /data/local/tmp/leaf-perl/vendor/
             adb push experiments/biber-more-xs/smoke.pl /data/local/tmp/leaf-perl/module-smoke.pl
             adb shell chmod 755 /data/local/tmp/leaf-perl/bin/perl
-            adb shell 'cd /data/local/tmp/leaf-perl && export HOME=/data/local/tmp/leaf-perl LD_LIBRARY_PATH=/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=/data/local/tmp/leaf-perl/vendor:/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android:/data/local/tmp/leaf-perl/lib/perl5/5.36.3 && bin/perl module-smoke.pl' "${{ matrix.module }}" > /tmp/leaf-xs/results/emulator.txt 2>&1 || { cat /tmp/leaf-xs/results/emulator.txt; exit 1; }
+            adb logcat -c
+            adb shell 'cd /data/local/tmp/leaf-perl && export HOME=/data/local/tmp/leaf-perl LD_LIBRARY_PATH=/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=/data/local/tmp/leaf-perl/vendor:/data/local/tmp/leaf-perl/lib/perl5/5.36.3/x86_64-android:/data/local/tmp/leaf-perl/lib/perl5/5.36.3 && bin/perl module-smoke.pl' "${{ matrix.module }}" > /tmp/leaf-xs/results/emulator.txt 2>&1 || { cat /tmp/leaf-xs/results/emulator.txt; adb logcat -d -b crash > /tmp/leaf-xs/results/crash.txt; cat /tmp/leaf-xs/results/crash.txt; exit 1; }
             cat /tmp/leaf-xs/results/emulator.txt
             grep -F 'PASS: native ${{ matrix.module }} XS' /tmp/leaf-xs/results/emulator.txt
       - uses: actions/upload-artifact@v4

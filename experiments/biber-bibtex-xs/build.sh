@@ -18,6 +18,8 @@ cp inc/MyBuilder.pm "$results/MyBuilder.pm.txt"
 cp debian/copyright "$results/copyright.txt"
 test -f btparse/src/bt_config.h.in
 cp btparse/src/bt_config.h.in "$results/bt_config.h.in"
+cat "$results/bt_config.h.in"
+cat "$results/MyBuilder.pm.txt"
 # Reproduce the source build's C library file list. Configuration macros
 # are generated from target compiler probes, never a host config header.
 python3 "$GITHUB_WORKSPACE/experiments/biber-bibtex-xs/config.py" "$cc" "$results"
