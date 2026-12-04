@@ -41,13 +41,13 @@ case "$module" in
   extra+=("${helpers[@]}")
   ;;
  List::MoreUtils::XS)
-  # Inspect upstream configuration without using host-generated values for Android.
+  # Reproduce the feature checks used by the retained LMU XS source, using
+  # Android headers and linker, not the host Perl configuration.
   cp Makefile.PL "$results/Makefile.PL.txt"
-  grep -R -n -E 'LMUconfig\.h|check_(header|func|type|member|decl)|define_var' Makefile.PL inc 2>/dev/null > "$results/config-probes.txt" || true
-  if [ ! -f LMUconfig.h ]; then
-    echo "Target-specific LMUconfig.h not generated; see configuration inventory" >&2
-    exit 1
-  fi
+  grep -R -n -E 'LMUconfig\.h|check_(header|func|type|member|decl|builtin|statement)|define_var' Makefile.PL inc 2>/dev/null > "$results/config-probes.txt" || true
+  cp inc/Config/AutoConf/LMU.pm "$results/upstream-LMU.pm.txt"
+  python3 "$GITHUB_WORKSPACE/experiments/biber-remaining-xs/lmu-config.py" "$bin/x86_64-linux-android28-clang" "$results"
+  cp LMUconfig.h "$results/"
   ;;
  Unicode::LineBreak)
   # Ubuntu separates Sombok into its own source distribution. Download from

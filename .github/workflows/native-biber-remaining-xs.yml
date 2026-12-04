@@ -16,14 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - module: 'Unicode::LineBreak'
-            slug: unicode-linebreak
           - module: 'List::MoreUtils::XS'
             slug: list-moreutils-xs
-          - module: 'Params::Validate::XS'
-            slug: params-validate-xs
-          - module: 'Sort::Key'
-            slug: sort-key
     steps:
       - uses: actions/checkout@v4
       - name: Reserve disk
