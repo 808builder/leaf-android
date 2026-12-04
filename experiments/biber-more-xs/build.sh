@@ -2,6 +2,12 @@
 # Candidate recipes for four independent vendor XS distributions.
 # No host headers, shared objects, or unchecked fallback implementations.
 set -euo pipefail
+# Select ABI explicitly; the existing verified x86_64 path remains the default.
+case "${LEAF_TARGET_ABI:-x86_64}" in
+  x86_64) leaf_perl_arch=x86_64-android; leaf_target=x86_64-linux-android; leaf_machine='Advanced Micro Devices X86-64'; leaf_triplet=x64-android; leaf_wrong_machine='Machine:.*(ARM|AArch64|Intel 80386)' ;;
+  arm64-v8a) leaf_perl_arch=aarch64-android; leaf_target=aarch64-linux-android; leaf_machine=AArch64; leaf_triplet=arm64-android; leaf_wrong_machine='Machine:.*(X86-64|Intel 80386|ARM$)' ;;
+  *) echo "Unsupported LEAF_TARGET_ABI" >&2; exit 2 ;;
+esac
 base="$(realpath "$1")"
 module="$2"
 case "$module" in
@@ -12,7 +18,7 @@ case "$module" in
   *) exit 2 ;;
 esac
 runtime="$base/runtime/leaf-perl"
-core="$runtime/lib/perl5/5.36.3/x86_64-android/CORE"
+core="$runtime/lib/perl5/5.36.3/${leaf_perl_arch}/CORE"
 typemap="$runtime/lib/perl5/5.36.3/ExtUtils/typemap"
 out="$base/vendor"
 results="$base/results"
@@ -38,7 +44,7 @@ for localmap in "$PWD/typemap" "$xsdir/typemap"; do
   fi
 done
 xsubpp "${maps[@]}" "${xs[0]}" > "$base/module.c"
-"$bin/x86_64-linux-android28-clang" -O2 -g -fPIC -shared \
+"$bin/${leaf_target}28-clang" -O2 -g -fPIC -shared \
   -I"$core" -I"$PWD" -I"$xsdir" -I"$PWD/include" "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
   "$base/module.c" -L"$core" -lperl -Wl,--no-undefined \
   -o "$out/auto/$rel/$leaf.so"
@@ -55,6 +61,6 @@ if [ -d lib ]; then
 fi
 cp debian/copyright "$results/copyright.txt"
 "$bin/llvm-readelf" -h -d "$out/auto/$rel/$leaf.so" | tee "$results/elf.txt"
-grep -q 'Advanced Micro Devices X86-64' "$results/elf.txt"
+grep -q "$leaf_machine" "$results/elf.txt"
 grep -Fq '[libperl.so]' "$results/elf.txt"
 (cd "$out" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$results/vendor-sha256.txt"

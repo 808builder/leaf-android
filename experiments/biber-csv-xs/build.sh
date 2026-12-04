@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Select ABI explicitly; the existing verified x86_64 path remains the default.
+case "${LEAF_TARGET_ABI:-x86_64}" in
+  x86_64) leaf_perl_arch=x86_64-android; leaf_target=x86_64-linux-android; leaf_machine='Advanced Micro Devices X86-64'; leaf_triplet=x64-android; leaf_wrong_machine='Machine:.*(ARM|AArch64|Intel 80386)' ;;
+  arm64-v8a) leaf_perl_arch=aarch64-android; leaf_target=aarch64-linux-android; leaf_machine=AArch64; leaf_triplet=arm64-android; leaf_wrong_machine='Machine:.*(X86-64|Intel 80386|ARM$)' ;;
+  *) echo "Unsupported LEAF_TARGET_ABI" >&2; exit 2 ;;
+esac
 base="$(realpath "$1")"
 runtime="$base/runtime/leaf-perl"
-core="$runtime/lib/perl5/5.36.3/x86_64-android/CORE"
+core="$runtime/lib/perl5/5.36.3/${leaf_perl_arch}/CORE"
 typemap="$runtime/lib/perl5/5.36.3/ExtUtils/typemap"
 out="$base/vendor"
 results="$base/results"
@@ -21,13 +27,13 @@ printf '%s\n' "$version" > "$results/version.txt"
 maps=(-typemap "$typemap")
 if [ -f typemap ]; then maps+=(-typemap "$PWD/typemap"); fi
 xsubpp "${maps[@]}" CSV_XS.xs > "$base/CSV_XS.c"
-"$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \
+"$bin/${leaf_target}28-clang" -O2 -fPIC -shared \
   -I"$core" -I. "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
   "$base/CSV_XS.c" -L"$core" -lperl -Wl,--no-undefined \
   -o "$out/auto/Text/CSV_XS/CSV_XS.so"
 cp CSV_XS.pm "$out/Text/"
 cp debian/copyright "$results/copyright.txt"
 "$bin/llvm-readelf" -h -d "$out/auto/Text/CSV_XS/CSV_XS.so" | tee "$results/elf.txt"
-grep -q 'Advanced Micro Devices X86-64' "$results/elf.txt"
+grep -q "$leaf_machine" "$results/elf.txt"
 grep -Fq '[libperl.so]' "$results/elf.txt"
 (cd "$out" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$results/vendor-sha256.txt"

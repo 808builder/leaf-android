@@ -1,0 +1,102 @@
+name: ARM64 native Biber extensions
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-biber-arm64.yml'
+      - 'experiments/biber-arm64/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  vendor-xs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - {slug: clone, recipe: biber-xs/build-clone.sh, module: Clone}
+          - {slug: sub, recipe: biber-sub-xs/build.sh, module: Sub}
+          - {slug: csv, recipe: biber-csv-xs/build.sh, module: Text::CSV_XS}
+          - {slug: params-util, recipe: biber-more-xs/build.sh, module: Params::Util}
+          - {slug: autovivification, recipe: biber-more-xs/build.sh, module: autovivification}
+          - {slug: xstring, recipe: biber-more-xs/build.sh, module: XString}
+          - {slug: variable-magic, recipe: biber-more-xs/build.sh, module: Variable::Magic}
+          - {slug: unicode-linebreak, recipe: biber-remaining-xs/build.sh, module: Unicode::LineBreak}
+          - {slug: sort-key, recipe: biber-remaining-xs/build.sh, module: Sort::Key}
+          - {slug: params-validate-xs, recipe: biber-remaining-xs/build.sh, module: Params::Validate::XS}
+          - {slug: list-moreutils-xs, recipe: biber-remaining-xs/build.sh, module: List::MoreUtils::XS}
+          - {slug: datetime, recipe: biber-remaining-xs/build.sh, module: DateTime}
+          - {slug: text-bibtex, recipe: biber-bibtex-xs/build.sh, module: Text::BibTeX}
+          - {slug: xml-xs, recipe: biber-xml-xs/build.sh, module: XML::LibXML}
+    env:
+      LEAF_TARGET_ABI: arm64-v8a
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-perl-arm64-unverified
+          run-id: 46950797891
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs
+      - uses: actions/download-artifact@v4
+        with:
+          name: biber-source-plan
+          run-id: 46787186538
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs/plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: biber-verified-source-archives
+          run-id: 46787186538
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs/sources
+      - name: Prepare pinned Android toolchain and target runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends perl libperl-dev dpkg-dev autoconf automake libtool libtool-bin pkg-config make gcc cmake ninja-build curl zip unzip
+          sdkmanager 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          cd /tmp/leaf-xs
+          sha256sum -c results/compiled-runtime.sha256
+          mkdir runtime
+          tar -xzf compiled-runtime.tar.gz -C runtime
+          test -f runtime/leaf-perl/lib/perl5/5.36.3/aarch64-android/CORE/libperl.so
+          "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h runtime/leaf-perl/lib/perl5/5.36.3/aarch64-android/CORE/libperl.so | grep -F AArch64
+      - name: Build target XML dependency
+        if: matrix.slug == 'xml-xs'
+        run: |
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg /tmp/leaf-arm64-vcpkg
+          git -C /tmp/leaf-arm64-vcpkg checkout --detach a62ce77d56ee07513b4b67de1ec2daeaebfae51a
+          /tmp/leaf-arm64-vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          /tmp/leaf-arm64-vcpkg/vcpkg install libxml2 --triplet arm64-android --x-install-root=/tmp/leaf-xs/xml-prefix
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h /tmp/leaf-xs/xml-prefix/arm64-android/lib/libxml2.a > /tmp/leaf-xs/results/xml-arm64-elf.txt
+          grep -F AArch64 /tmp/leaf-xs/results/xml-arm64-elf.txt
+          if grep -E 'Machine:.*(X86-64|Intel 80386|ARM$)' /tmp/leaf-xs/results/xml-arm64-elf.txt; then exit 1; fi
+      - name: Cross-compile exact vendor sources for ARM64
+        env:
+          RECIPE: ${{ matrix.recipe }}
+          MODULE: ${{ matrix.module }}
+        run: |
+          bash -n "experiments/$RECIPE"
+          bash "experiments/$RECIPE" /tmp/leaf-xs "$MODULE"
+          python3 experiments/biber-arm64/check-elf.py /tmp/leaf-xs/vendor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.slug }}-arm64-build-only
+          path: |
+            /tmp/leaf-xs/vendor/
+            /tmp/leaf-xs/results/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-${{ matrix.slug }}-arm64-diagnostics
+          path: /tmp/leaf-xs/results/
+          if-no-files-found: warn

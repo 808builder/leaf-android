@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # Experimental binding build against the already verified native libxml2.
 set -euo pipefail
+# Select ABI explicitly; the existing verified x86_64 path remains the default.
+case "${LEAF_TARGET_ABI:-x86_64}" in
+  x86_64) leaf_perl_arch=x86_64-android; leaf_target=x86_64-linux-android; leaf_machine='Advanced Micro Devices X86-64'; leaf_triplet=x64-android; leaf_wrong_machine='Machine:.*(ARM|AArch64|Intel 80386)' ;;
+  arm64-v8a) leaf_perl_arch=aarch64-android; leaf_target=aarch64-linux-android; leaf_machine=AArch64; leaf_triplet=arm64-android; leaf_wrong_machine='Machine:.*(X86-64|Intel 80386|ARM$)' ;;
+  *) echo "Unsupported LEAF_TARGET_ABI" >&2; exit 2 ;;
+esac
 base="$(realpath "$1")"
-core="$base/runtime/leaf-perl/lib/perl5/5.36.3/x86_64-android/CORE"
+core="$base/runtime/leaf-perl/lib/perl5/5.36.3/${leaf_perl_arch}/CORE"
 typemap="$base/runtime/leaf-perl/lib/perl5/5.36.3/ExtUtils/typemap"
-prefix="$base/xml-prefix/x64-android"
+prefix="$base/xml-prefix/${leaf_triplet}"
 bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 out="$base/vendor"
 results="$base/results"
@@ -71,12 +77,12 @@ xsubpp "${maps[@]}" "${devel[0]}" > "$base/Devel-generated.c"
 grep -Fq 'boot_XML__LibXML__Devel' "$base/Devel-generated.c"
 mapfile -t helper < <(find . -maxdepth 1 -type f -name '*.c' ! -name 'LibXML.c' ! -name 'Devel.c' | sort)
 printf '%s\n' "${helper[@]}" > "$results/helper-c-files.txt"
-"$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \
+"$bin/${leaf_target}28-clang" -O2 -fPIC -shared \
   -I"$core" -I"$PWD" -DHAVE_UTF8 "${xmlc[@]}" -Wno-compound-token-split-by-macro "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
   "$base/LibXML-generated.c" "$base/Devel-generated.c" "${helper[@]}" -L"$core" -lperl \
   "${xmll[@]}" -lm -Wl,--no-undefined -o "$out/auto/XML/LibXML/LibXML.so"
 "$bin/llvm-readelf" -h -d "$out/auto/XML/LibXML/LibXML.so" | tee "$results/elf.txt"
-grep -q 'Advanced Micro Devices X86-64' "$results/elf.txt"
+grep -q "$leaf_machine" "$results/elf.txt"
 grep -Fq '[libperl.so]' "$results/elf.txt"
 cp debian/copyright "$results/copyright.txt"
 (cd "$out" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$results/vendor-sha256.txt"
