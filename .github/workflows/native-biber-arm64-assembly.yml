@@ -1,0 +1,68 @@
+name: Assemble ARM64 Biber candidate
+on:
+  workflow_run:
+    workflows: ["ARM64 native Biber extensions"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      vendor_run_id:
+        description: Successful ARM64 vendor workflow run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  assemble:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-perl-arm64-unverified
+          run-id: 46950797891
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-arm-assembly/perl
+      - uses: actions/download-artifact@v4
+        with:
+          name: biber-portable-candidate
+          run-id: 46950797720
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-arm-assembly/portable
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*-arm64-build-only
+          run-id: ${{ github.event.workflow_run.id || inputs.vendor_run_id }}
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-arm-assembly/downloaded
+      - name: Check source artifacts and assemble ARM64 runtime
+        run: |
+          set -euo pipefail
+          cd /tmp/leaf-arm-assembly
+          mkdir runtime payload results
+          (cd perl && sha256sum -c results/compiled-runtime.sha256)
+          (cd portable && sha256sum -c results/payload-sha256.txt)
+          for tag in clone sub csv params-util autovivification xstring variable-magic unicode-linebreak sort-key params-validate-xs list-moreutils-xs datetime text-bibtex xml-xs; do
+            dest="$tag"
+            case "$tag" in params-util) dest=params ;; xml-xs) dest=xml ;; esac
+            mv "downloaded/native-$tag-arm64-build-only" "$dest"
+            (cd "$dest/vendor" && sha256sum -c ../results/vendor-sha256.txt)
+            python3 "$GITHUB_WORKSPACE/experiments/biber-arm64/check-elf.py" "$dest/vendor"
+          done
+          tar -xzf perl/compiled-runtime.tar.gz -C runtime
+          tar -xzf portable/portable-biber-candidate.tar.gz -C payload
+          python3 "$GITHUB_WORKSPACE/experiments/biber-assembly/assemble.py" /tmp/leaf-arm-assembly arm64-v8a
+          python3 "$GITHUB_WORKSPACE/experiments/biber-arm64/check-elf.py" payload/vendor
+          tar -czf arm64-biber-candidate.tar.gz runtime/leaf-perl payload
+          sha256sum arm64-biber-candidate.tar.gz > results/runtime.sha256
+          echo 'Build only; ARM64 execution has not been verified.' > results/status.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-biber-arm64-assembled-build-only
+          path: |
+            /tmp/leaf-arm-assembly/arm64-biber-candidate.tar.gz
+            /tmp/leaf-arm-assembly/results/
+          if-no-files-found: error

@@ -2,6 +2,13 @@
 """Assemble diagnostic target runtime, without copying host ELF files."""
 import hashlib,json,pathlib,shutil,sys
 base=pathlib.Path(sys.argv[1])
+abi=sys.argv[2] if len(sys.argv)>2 else "x86_64"
+arch,machine={"x86_64":("x86_64-android",62),"arm64-v8a":("aarch64-android",183)}[abi]
+assert (base/"runtime/leaf-perl/lib/perl5/5.36.3"/arch/"CORE/libperl.so").is_file()
+def target_elf(data):
+    return data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==machine
+assert target_elf((base/"runtime/leaf-perl/lib/perl5/5.36.3"/arch/"CORE/libperl.so").read_bytes())
+
 payload=base/"payload"
 vendor=payload/"vendor"
 assert (payload/"bin/biber").is_file()
@@ -14,7 +21,7 @@ for key,meta in manifest["files"].items():
 # its own versions. Remove the entire host wrapper families, not individual
 # version checks. Retain licenses and record exactly which files were removed.
 core=base/"runtime/leaf-perl/lib/perl5/5.36.3"
-roots=[core/"x86_64-android",core]
+roots=[core/arch,core]
 for required in ("Encode.pm","List/Util.pm","Scalar/Util.pm",
                  "auto/Encode/Encode.so","auto/List/Util/Util.so"):
     assert any((root/required).is_file() for root in roots),required
@@ -36,7 +43,7 @@ for tag,expected in {
         assert src.is_file(),str(src)
         if path.endswith(".so"):
             data=src.read_bytes()
-            assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62,path
+            assert target_elf(data),path
         dest=vendor/path
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(src,dest)
@@ -56,7 +63,7 @@ for tag,rel in {"params":"Params/Util","autovivification":"autovivification","xs
         assert path==native or path==rel+".pm" or (path.startswith(rel+"/") and path.endswith(".pm")),path
         if path==native:
             data=src.read_bytes()
-            assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62,path
+            assert target_elf(data),path
         dest=vendor/path
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(src,dest)
@@ -67,7 +74,7 @@ relative="auto/XML/LibXML/LibXML.so"
 assert sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())==[relative]
 assert (vendor/"XML/LibXML.pm").is_file()
 data=(root/relative).read_bytes()
-assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62
+assert target_elf(data)
 dest=vendor/relative
 dest.parent.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(root/relative,dest)
@@ -79,7 +86,7 @@ for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","
     assert sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())==[relative],tag
     assert (vendor/(rel+".pm")).is_file(),rel
     data=(root/relative).read_bytes()
-    assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62,tag
+    assert target_elf(data),tag
     dest=vendor/relative
     dest.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(root/relative,dest)

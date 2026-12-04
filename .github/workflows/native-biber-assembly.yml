@@ -11,7 +11,7 @@ permissions:
 jobs:
   biber-runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - name: Reserve disk
@@ -23,6 +23,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - uses: actions/download-artifact@v4
         with:
           name: native-perl-x86_64-cli-verified
@@ -169,6 +172,41 @@ jobs:
             adb shell chmod 755 /data/local/tmp/leaf-assembly/bin/perl
             bash experiments/biber-assembly/run-probes.sh
             bash experiments/biber-assembly/run-bibliography.sh
+      - name: Retain CLI-verified assembled runtime
+        run: |
+          cd /tmp/leaf-assembly
+          tar -czf x86-biber-candidate.tar.gz runtime/leaf-perl payload
+          sha256sum x86-biber-candidate.tar.gz > results/runtime.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-biber-x86_64-cli-verified
+          path: |
+            /tmp/leaf-assembly/x86-biber-candidate.tar.gz
+            /tmp/leaf-assembly/results/runtime.sha256
+          if-no-files-found: error
+      - name: Package Biber application sandbox probe
+        run: bash experiments/biber-sandbox/package.sh /tmp/leaf-assembly
+      - name: Exercise native Biber inside an app without Internet permission
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            gradle -p experiments/biber-sandbox connectedDebugAndroidTest
+            adb exec-out run-as app.leaf.biberprobe cat files/biber-fixture/project/paper.bbl > /tmp/leaf-assembly/results/sandbox.bbl
+            adb exec-out run-as app.leaf.biberprobe cat files/biber-fixture/biber-output.txt > /tmp/leaf-assembly/results/sandbox-biber.txt
+            python3 experiments/biber-assembly/compare-bibliography.py /tmp/leaf-assembly/results/reference.bbl /tmp/leaf-assembly/results/sandbox.bbl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: biber-app-sandbox-diagnostics
+          path: |
+            experiments/biber-sandbox/app/build/outputs/androidTest-results/
+            /tmp/leaf-assembly/results/sandbox*
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
         with:
