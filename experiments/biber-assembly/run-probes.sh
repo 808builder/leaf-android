@@ -12,7 +12,9 @@ for module in Clone DateTime Encode List::MoreUtils::XS List::Util Scalar::Util 
   fi
   cat "$output"
 done
-grep -F '"loaded":true' /tmp/leaf-assembly/results/module-Encode.txt
+for module in Clone DateTime Encode List-MoreUtils-XS List-Util Scalar-Util Params-Util Params-Validate-XS Sort-Key Sub-Identify Sub-Name Text-BibTeX Text-CSV_XS Unicode-LineBreak Variable-Magic XML-LibXML XString autovivification; do
+  grep -F '"loaded":true' "/tmp/leaf-assembly/results/module-$module.txt"
+done
 grep -F '"loaded":true' /tmp/leaf-assembly/results/module-List-Util.txt
 grep -F '"loaded":true' /tmp/leaf-assembly/results/module-Scalar-Util.txt
 adb shell 'cd /data/local/tmp/leaf-assembly && export HOME=$PWD LD_LIBRARY_PATH=$PWD/lib/perl5/5.36.3/x86_64-android/CORE PERL5LIB=$PWD/payload/vendor:$PWD/lib/perl5/5.36.3/x86_64-android:$PWD/lib/perl5/5.36.3 && bin/perl payload/bin/biber --version' > /tmp/leaf-assembly/results/biber-version.txt 2>&1 || { cat /tmp/leaf-assembly/results/biber-version.txt; exit 1; }

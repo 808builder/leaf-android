@@ -11,7 +11,7 @@ permissions:
 jobs:
   biber-runtime:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Reserve disk
@@ -113,6 +113,12 @@ jobs:
           run-id: 47404211363
           github-token: ${{ github.token }}
           path: /tmp/leaf-assembly/datetime
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-text-bibtex-x86_64-cli-verified
+          run-id: 47411997419
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-assembly/text-bibtex
       - name: Verify and assemble runtime inputs
         run: |
           set -euo pipefail
@@ -133,10 +139,14 @@ jobs:
           (cd list-moreutils-xs/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd variable-magic/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd datetime/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd text-bibtex/vendor && sha256sum -c ../results/vendor-sha256.txt)
           bash -n "$GITHUB_WORKSPACE/experiments/biber-assembly/run-probes.sh"
           tar -xzf perl/compiled-runtime.tar.gz -C runtime
           tar -xzf portable/portable-biber-candidate.tar.gz -C payload
           python3 "$GITHUB_WORKSPACE/experiments/biber-assembly/assemble.py" /tmp/leaf-assembly
+      - name: Generate reference bibliography with matching Jammy Biber and biblatex
+        continue-on-error: true
+        run: bash experiments/biber-assembly/prepare-fixture.sh /tmp/leaf-assembly
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -158,6 +168,7 @@ jobs:
             adb push experiments/biber-assembly/probe.pl /data/local/tmp/leaf-assembly/probe.pl
             adb shell chmod 755 /data/local/tmp/leaf-assembly/bin/perl
             bash experiments/biber-assembly/run-probes.sh
+            bash experiments/biber-assembly/run-bibliography.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
