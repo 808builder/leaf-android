@@ -71,4 +71,16 @@ assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[1
 dest=vendor/relative
 dest.parent.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(root/relative,dest)
-print("Verified portable file hashes and overlaid eight target-native XS modules.")
+# The latest three artifacts contain only target-native extensions; their
+# matching wrappers are supplied by the hash-checked portable payload.
+for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","params-validate-xs":"Params/Validate/XS"}.items():
+    root=base/tag/"vendor"
+    relative="auto/"+rel+"/"+rel.split("/")[-1]+".so"
+    assert sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())==[relative],tag
+    assert (vendor/(rel+".pm")).is_file(),rel
+    data=(root/relative).read_bytes()
+    assert data[:4]==b"\x7fELF" and data[4:6]==b"\x02\x01" and int.from_bytes(data[18:20],"little")==62,tag
+    dest=vendor/relative
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(root/relative,dest)
+print("Verified portable file hashes and overlaid eleven target-native XS modules.")
