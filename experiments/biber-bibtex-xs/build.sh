@@ -37,7 +37,12 @@ maps=(-typemap "$typemap")
 for p in "$PWD/typemap" "$xsdir/typemap"; do
   if [ -f "$p" ] && [ "${maps[-1]}" != "$p" ]; then maps+=(-typemap "$p"); fi
 done
-xsubpp "${maps[@]}" "${xs[0]}" > "$base/BibTeX-generated.c"
+xsubpp -noprototypes "${maps[@]}" "${xs[0]}" > "$base/BibTeX-generated.c"
+# The original MyBuilder::ACTION_compile_xscode links every XS-side
+# helper object in xscode/. Include those original C sources, not stubs.
+mapfile -t xs_helpers < <(find xscode -type f -name '*.c' ! -name BibTeX.c | sort)
+test "${#xs_helpers[@]}" -gt 0
+printf '%s\n' "${xs_helpers[@]}" | tee "$results/xs-helper-c-files.txt"
 mkdir -p "$base/objects"
 objects=()
 for source in "${srcs[@]}"; do
@@ -47,7 +52,7 @@ for source in "${srcs[@]}"; do
 done
 "$cc" -O2 -fPIC -shared -I"$core" -I"$PWD" -I"$xsdir" -I"$PWD/btparse/src" -I"$PWD/btparse/pccts" \
   '-DVERSION="0.88"' '-DXS_VERSION="0.88"' \
-  "$base/BibTeX-generated.c" "${objects[@]}" -L"$core" -lperl -lm -Wl,--no-undefined \
+  "$base/BibTeX-generated.c" "${xs_helpers[@]}" "${objects[@]}" -L"$core" -lperl -lm -Wl,--no-undefined \
   -o "$out/auto/Text/BibTeX/BibTeX.so"
 "$bin/llvm-readelf" -h -d "$out/auto/Text/BibTeX/BibTeX.so" | tee "$results/elf.txt"
 grep -q 'Advanced Micro Devices X86-64' "$results/elf.txt"

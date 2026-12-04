@@ -73,7 +73,7 @@ dest.parent.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(root/relative,dest)
 # The latest three artifacts contain only target-native extensions; their
 # matching wrappers are supplied by the hash-checked portable payload.
-for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","params-validate-xs":"Params/Validate/XS","list-moreutils-xs":"List/MoreUtils/XS"}.items():
+for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","params-validate-xs":"Params/Validate/XS","list-moreutils-xs":"List/MoreUtils/XS","datetime":"DateTime"}.items():
     root=base/tag/"vendor"
     relative="auto/"+rel+"/"+rel.split("/")[-1]+".so"
     assert sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())==[relative],tag
@@ -95,4 +95,4 @@ assert original.count(old)==1,"Unexpected Biber::Section source; inspect before 
 fixed=original.replace(old,new,1)
 section.write_text(fixed)
 (base/"results/biber-section.patch").write_text("".join(difflib.unified_diff(original.splitlines(True),fixed.splitlines(True),fromfile="Biber/Section.pm",tofile="Biber/Section.pm")))
-print("Verified portable file hashes and overlaid thirteen target-native XS modules; corrected exact Biber statement terminator.")
+print("Verified portable file hashes and overlaid fourteen target-native XS modules; corrected exact Biber statement terminator.")

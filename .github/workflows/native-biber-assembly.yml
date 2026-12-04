@@ -107,6 +107,12 @@ jobs:
           run-id: 47399641932
           github-token: ${{ github.token }}
           path: /tmp/leaf-assembly/variable-magic
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-datetime-x86_64-cli-verified
+          run-id: 47404211363
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-assembly/datetime
       - name: Verify and assemble runtime inputs
         run: |
           set -euo pipefail
@@ -126,6 +132,7 @@ jobs:
           (cd params-validate-xs/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd list-moreutils-xs/vendor && sha256sum -c ../results/vendor-sha256.txt)
           (cd variable-magic/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd datetime/vendor && sha256sum -c ../results/vendor-sha256.txt)
           bash -n "$GITHUB_WORKSPACE/experiments/biber-assembly/run-probes.sh"
           tar -xzf perl/compiled-runtime.tar.gz -C runtime
           tar -xzf portable/portable-biber-candidate.tar.gz -C payload
