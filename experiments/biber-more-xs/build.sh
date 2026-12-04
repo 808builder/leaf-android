@@ -38,7 +38,7 @@ for localmap in "$PWD/typemap" "$xsdir/typemap"; do
   fi
 done
 xsubpp "${maps[@]}" "${xs[0]}" > "$base/module.c"
-"$bin/x86_64-linux-android28-clang" -O2 -fPIC -shared \
+"$bin/x86_64-linux-android28-clang" -O2 -g -fPIC -shared \
   -I"$core" -I"$PWD" -I"$xsdir" -I"$PWD/include" "-DVERSION=\"$version\"" "-DXS_VERSION=\"$version\"" \
   "$base/module.c" -L"$core" -lperl -Wl,--no-undefined \
   -o "$out/auto/$rel/$leaf.so"

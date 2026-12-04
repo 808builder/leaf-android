@@ -14,6 +14,7 @@ dpkg-source -x "${dsc[0]}" "$base/source"
 cd "$base/source"
 find . -type f | sort > "$results/source-files.txt"
 cp Build.PL "$results/Build.PL.txt"
+cat "$results/Build.PL.txt"
 cp inc/MyBuilder.pm "$results/MyBuilder.pm.txt"
 cp debian/copyright "$results/copyright.txt"
 test -f btparse/src/bt_config.h.in
@@ -37,9 +38,16 @@ for p in "$PWD/typemap" "$xsdir/typemap"; do
   if [ -f "$p" ] && [ "${maps[-1]}" != "$p" ]; then maps+=(-typemap "$p"); fi
 done
 xsubpp "${maps[@]}" "${xs[0]}" > "$base/BibTeX-generated.c"
+mkdir -p "$base/objects"
+objects=()
+for source in "${srcs[@]}"; do
+  obj="$base/objects/$(basename "$source" .c).o"
+  "$cc" -O2 -fPIC -I"$PWD/btparse/src" -I"$PWD/btparse/pccts" -c "$source" -o "$obj"
+  objects+=("$obj")
+done
 "$cc" -O2 -fPIC -shared -I"$core" -I"$PWD" -I"$xsdir" -I"$PWD/btparse/src" -I"$PWD/btparse/pccts" \
   '-DVERSION="0.88"' '-DXS_VERSION="0.88"' \
-  "$base/BibTeX-generated.c" "${srcs[@]}" -L"$core" -lperl -lm -Wl,--no-undefined \
+  "$base/BibTeX-generated.c" "${objects[@]}" -L"$core" -lperl -lm -Wl,--no-undefined \
   -o "$out/auto/Text/BibTeX/BibTeX.so"
 "$bin/llvm-readelf" -h -d "$out/auto/Text/BibTeX/BibTeX.so" | tee "$results/elf.txt"
 grep -q 'Advanced Micro Devices X86-64' "$results/elf.txt"

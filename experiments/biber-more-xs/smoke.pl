@@ -25,12 +25,15 @@ if ($module eq "Params::Util") {
     my $wiz=Variable::Magic::wizard(set=>sub {$calls++; return 0});
     print "magic: wizard created\n";
     my $value=0;
-    Variable::Magic::cast($value,$wiz);
+    # require occurred at runtime, so a direct call compiled earlier would
+    # bypass cast's scalar-reference prototype. Compile after loading XS.
+    print "magic: cast prototype=",prototype("Variable::Magic::cast") // "(none)","\n";
+    eval q{Variable::Magic::cast($value,$wiz); 1} or die "cast failed: $@";
     print "magic: cast\n";
     $value=42;
     print "magic: callback returned\n";
     die "magic callback did not run" unless $calls==1 && $value==42;
-    Variable::Magic::dispell($value,$wiz);
+    eval q{Variable::Magic::dispell($value,$wiz); 1} or die "dispell failed: $@";
     print "magic: dispelled\n";
 } elsif ($module eq "autovivification") {
     my $test=eval q{no autovivification; my $h; my $v=$h->{a}{b}; !defined($h) && !defined($v)};
