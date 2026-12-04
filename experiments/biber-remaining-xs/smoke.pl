@@ -15,6 +15,13 @@ if ($module eq "Unicode::LineBreak") {
     my @lines=$lb->break("alpha beta gamma");
     die "missing line break" unless @lines>1;
     die "lost text" unless join("",@lines)=~/alpha.*beta.*gamma/s;
+ } elsif ($module eq "DateTime") {
+    die "wrong DateTime version" unless "$DateTime::VERSION" eq "1.55";
+    my $date=DateTime->new(year=>2024,month=>2,day=>28,time_zone=>"UTC");
+    $date->add(days=>1);
+    die "leap day calculation" unless $date->ymd eq "2024-02-29";
+    $date->add(days=>1);
+    die "month rollover" unless $date->ymd eq "2024-03-01";
 } elsif ($module eq "Sort::Key") {
     my @keys=Sort::Key::keysort(sub { $_->[0] }, [3,"c"],[1,"a"],[2,"b"]);
     die "wrong sort" unless join("",map {$_->[1]} @keys) eq "abc";

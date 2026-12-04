@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - module: 'List::MoreUtils::XS'
-            slug: list-moreutils-xs
+          - module: 'DateTime'
+            slug: datetime
     steps:
       - uses: actions/checkout@v4
       - name: Reserve disk
@@ -56,6 +56,18 @@ jobs:
           run-id: 46950797720
           github-token: ${{ github.token }}
           path: /tmp/leaf-xs/portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-variable-magic-x86_64-cli-verified
+          run-id: 47399641932
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs/magic
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-params-util-x86_64-cli-verified
+          run-id: 46978878139
+          github-token: ${{ github.token }}
+          path: /tmp/leaf-xs/params
       - name: Prepare exact runtime and compiler
         run: |
           sudo apt-get update
@@ -70,6 +82,8 @@ jobs:
         run: |
           cd /tmp/leaf-xs
           (cd portable && sha256sum -c results/payload-sha256.txt)
+          (cd magic/vendor && sha256sum -c ../results/vendor-sha256.txt)
+          (cd params/vendor && sha256sum -c ../results/vendor-sha256.txt)
           mkdir payload
           tar -xzf portable/portable-biber-candidate.tar.gz -C payload
       - name: Cross-compile vendor module against target Perl
@@ -99,6 +113,8 @@ jobs:
             adb shell mkdir -p /data/local/tmp/leaf-perl/vendor
             adb push /tmp/leaf-xs/runtime/leaf-perl/. /data/local/tmp/leaf-perl/
             adb push /tmp/leaf-xs/payload/vendor/. /data/local/tmp/leaf-perl/vendor/
+            adb push /tmp/leaf-xs/magic/vendor/. /data/local/tmp/leaf-perl/vendor/
+            adb push /tmp/leaf-xs/params/vendor/. /data/local/tmp/leaf-perl/vendor/
             adb push /tmp/leaf-xs/vendor/. /data/local/tmp/leaf-perl/vendor/
             adb push experiments/biber-remaining-xs/smoke.pl /data/local/tmp/leaf-perl/module-smoke.pl
             adb shell chmod 755 /data/local/tmp/leaf-perl/bin/perl

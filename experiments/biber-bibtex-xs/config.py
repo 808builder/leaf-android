@@ -41,11 +41,10 @@ def replacement(match):
     else:
         raise RuntimeError("Unreviewed config macro "+name)
     return "#define "+name+" 1" if yes else "/* #undef "+name+" */"
-# Obtain the library version from the authenticated distribution's Build.PL.
-build=pathlib.Path("Build.PL").read_text()
-matches=re.findall(r"""['"]?btparse_version['"]?\s*(?:=>|,)\s*['"]([0-9.]+)['"]""",build)
-if len(set(matches))!=1:
-    raise RuntimeError("Could not extract exact btparse_version; see Build.PL.txt")
+# Match the retained Build.PL get_version() routine: read the module VERSION.
+pm=pathlib.Path("lib/Text/BibTeX.pm").read_text()
+matches=re.findall(r"""(?m)^our\s+\$VERSION\s*=\s*'([^']+)'""",pm)
+assert matches==["0.88"],matches
 version=matches[0]
 # Avoid duplicate STRLCAT directives: the upstream template contains both
 # an undef and a placeholder. Replace both consistently using target probes.

@@ -45,7 +45,7 @@ for tag,expected in {
             assert str(path.relative_to(root)) in expected,("Unreviewed vendor file",str(path))
 # Additional individually verified distributions may have support wrappers.
 # Restrict overlays to their own namespace and expected single target ELF.
-for tag,rel in {"params":"Params/Util","autovivification":"autovivification","xstring":"XString"}.items():
+for tag,rel in {"params":"Params/Util","autovivification":"autovivification","xstring":"XString","variable-magic":"Variable/Magic"}.items():
     root=base/tag/"vendor"
     native="auto/"+rel+"/"+rel.split("/")[-1]+".so"
     assert (root/(rel+".pm")).is_file() and (root/native).is_file(),tag
@@ -95,4 +95,4 @@ assert original.count(old)==1,"Unexpected Biber::Section source; inspect before 
 fixed=original.replace(old,new,1)
 section.write_text(fixed)
 (base/"results/biber-section.patch").write_text("".join(difflib.unified_diff(original.splitlines(True),fixed.splitlines(True),fromfile="Biber/Section.pm",tofile="Biber/Section.pm")))
-print("Verified portable file hashes and overlaid twelve target-native XS modules; corrected exact Biber statement terminator.")
+print("Verified portable file hashes and overlaid thirteen target-native XS modules; corrected exact Biber statement terminator.")

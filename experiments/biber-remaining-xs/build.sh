@@ -10,6 +10,7 @@ case "$module" in
  List::MoreUtils::XS) pkg=liblist-moreutils-xs-perl; version=0.430; rel=List/MoreUtils/XS; leaf=XS ;;
  Params::Validate::XS) pkg=libparams-validate-perl; version=1.30; rel=Params/Validate/XS; leaf=XS ;;
  Sort::Key) pkg=libsort-key-perl; version=1.33; rel=Sort/Key; leaf=Key ;;
+ DateTime) pkg=libdatetime-perl; version=1.55; rel=DateTime; leaf=DateTime ;;
  *) exit 2 ;;
 esac
 mkdir -p "$out/auto/$rel" "$results"
@@ -34,6 +35,11 @@ done
 includes=(-I"$core" -I"$PWD" -I"$xsdir" -I"$PWD/include")
 extra=()
 case "$module" in
+ DateTime)
+  test "$(perl -MExtUtils::MM -e 'print MM->parse_version($ARGV[0])' lib/DateTime.pm)" = "$version"
+  cp Makefile.PL "$results/Makefile.PL.txt"
+  cat "$results/Makefile.PL.txt"
+  ;;
  Params::Validate::XS)
   test -f c/ppport.h
   includes+=(-I"$PWD/c")
