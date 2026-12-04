@@ -73,7 +73,7 @@ dest.parent.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(root/relative,dest)
 # The latest three artifacts contain only target-native extensions; their
 # matching wrappers are supplied by the hash-checked portable payload.
-for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","params-validate-xs":"Params/Validate/XS"}.items():
+for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","params-validate-xs":"Params/Validate/XS","list-moreutils-xs":"List/MoreUtils/XS"}.items():
     root=base/tag/"vendor"
     relative="auto/"+rel+"/"+rel.split("/")[-1]+".so"
     assert sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())==[relative],tag
@@ -83,4 +83,16 @@ for tag, rel in {"unicode-linebreak":"Unicode/LineBreak","sort-key":"Sort/Key","
     dest=vendor/relative
     dest.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(root/relative,dest)
-print("Verified portable file hashes and overlaid eleven target-native XS modules.")
+# Biber 2.17's del_everykeys has a missing statement terminator in the
+# retained source. Apply only this exact, reviewed source correction after
+# validating the original portable manifest. Never modify user projects.
+import difflib
+section=vendor/"Biber/Section.pm"
+original=section.read_text()
+old="  $self->{everykey} = undef\n  $self->{everykey_lc} = undef;"
+new="  $self->{everykey} = undef;\n  $self->{everykey_lc} = undef;"
+assert original.count(old)==1,"Unexpected Biber::Section source; inspect before changing"
+fixed=original.replace(old,new,1)
+section.write_text(fixed)
+(base/"results/biber-section.patch").write_text("".join(difflib.unified_diff(original.splitlines(True),fixed.splitlines(True),fromfile="Biber/Section.pm",tofile="Biber/Section.pm")))
+print("Verified portable file hashes and overlaid twelve target-native XS modules; corrected exact Biber statement terminator.")

@@ -1,0 +1,13 @@
+use strict;
+use warnings;
+use DynaLoader ();
+use Text::BibTeX;
+die "unexpected wrapper version" unless "$Text::BibTeX::VERSION" eq "0.88";
+die "not native target library" unless grep {m{/vendor/auto/Text/BibTeX/BibTeX\.so$}} @DynaLoader::dl_shared_objects;
+my $entry=Text::BibTeX::Entry->new('@article{sample, author={Doe, Jane and Smith, John}, title={A {Nested} Title}, year=2026}');
+die "parse failed" unless $entry->parse_ok;
+die "wrong key" unless $entry->key eq "sample";
+die "wrong type" unless $entry->type eq "article";
+die "wrong year" unless $entry->get("year") eq "2026";
+die "wrong title" unless $entry->get("title") eq "A {Nested} Title";
+print "PASS: native Text::BibTeX XS\n";
