@@ -11,7 +11,7 @@ android {
   testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   ndk { abiFilters 'x86_64', 'arm64-v8a' }
  }
- packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libleaf_perl.so','**/libperl.so'] } }
+ packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libleaf_perl.so','**/libperl.so','**/libleaf_tectonic.so'] } }
 }
 dependencies {
  androidTestImplementation 'androidx.test:runner:1.6.2'

@@ -20,7 +20,8 @@ final class BiberProbe {
   while(matcher.find())result.add(matcher.group().replaceAll("\\s+"," ").trim());
   return result;
  }
- static String run(Context c,File root)throws Exception {
+ static String run(Context c,File root)throws Exception {return run(c,root,false);}
+ static String run(Context c,File root,boolean pipeline)throws Exception {
   require(c.checkSelfPermission(android.Manifest.permission.INTERNET)==PackageManager.PERMISSION_DENIED,"Internet permission unexpectedly granted");
   String cpu=System.getProperty("os.arch","");
   String abi,arch;
@@ -44,7 +45,16 @@ final class BiberProbe {
   }
   File project=new File(root,"project");
   File bcf=new File(project,"paper.bcf"),bib=new File(project,"refs.bib"),tex=new File(project,"paper.tex");
-  byte[] bcfBytes=Files.readAllBytes(bcf.toPath()),bibBytes=Files.readAllBytes(bib.toPath()),texBytes=Files.readAllBytes(tex.toPath());
+  byte[] bibBytes=Files.readAllBytes(bib.toPath()),texBytes=Files.readAllBytes(tex.toPath());
+  if(pipeline){
+   // No host-generated control file or bibliography may be used by the
+   // pipeline. The reference BBL is outside the TeX working directory.
+   Files.delete(bcf.toPath());
+   unpackCache(c,root);
+   texPass(c,root,project,"first");
+   require(bcf.isFile()&&bcf.length()>100,"TeX did not generate fresh BCF");
+  }
+  byte[] bcfBytes=Files.readAllBytes(bcf.toPath());
   File output=new File(project,"paper.bbl");require(!output.exists(),"Stale output");
   File executable=new File(c.getApplicationInfo().nativeLibraryDir,"libleaf_perl.so");
   require(executable.canExecute(),"APK-installed Perl not executable");
@@ -68,6 +78,61 @@ final class BiberProbe {
   List<String> expected=entries(text(new File(root,"reference.bbl"))),actual=entries(text(output));
   require(expected.size()==2&&expected.equals(actual),"Bibliography entries differ from Linux reference");
   require(actual.get(0).startsWith("\\entry{alpha}{article}")&&actual.get(1).startsWith("\\entry{zeta}{article}")&&actual.get(0).contains("García"),"Wrong order or Unicode");
+  if(pipeline){
+   texPass(c,root,project,"second");
+   texPass(c,root,project,"third");
+   require(Arrays.equals(bibBytes,Files.readAllBytes(bib.toPath()))&&Arrays.equals(texBytes,Files.readAllBytes(tex.toPath())),"Source changed during TeX passes");
+   require(expected.equals(entries(text(output))),"Bibliography changed during final TeX passes");
+   String finalLog=text(new File(project,"paper.log"));
+   require(!Pattern.compile("Citation.*undefined|There were undefined references|Empty bibliography|Please \\(re\\)run Biber",Pattern.CASE_INSENSITIVE).matcher(finalLog).find(),finalLog);
+   File pdf=new File(project,"paper.pdf");
+   require(pdf.isFile()&&pdf.length()>1000,"Missing final PDF");
+   try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(pdf,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
+    require(renderer.getPageCount()==1,"Unexpected PDF page count");
+   }
+   return "PASS: "+abi+" complete local TeX → Biber → TeX PDF pipeline\n"+message;
+  }
   return "PASS: "+abi+"\nBiber generated both reference-matching entries offline.\nSource files unchanged.\n\n"+message;
+ }
+
+ private static void unpackCache(Context c,File root)throws IOException{
+  try(ZipInputStream z=new ZipInputStream(c.getAssets().open("pipeline-cache.zip"))){
+   long total=0;int entries=0;
+   for(ZipEntry e;(e=z.getNextEntry())!=null;){
+    require(++entries<=12000,"Cache entry limit");
+    require(e.getName().startsWith("cache/"),"Unexpected cache entry");
+    File f=new File(root,e.getName());
+    require(f.getCanonicalPath().startsWith(root.getCanonicalPath()+File.separator),"Unsafe cache entry");
+    if(e.isDirectory()){require(f.isDirectory()||f.mkdirs(),"Cache directory");continue;}
+    require(f.getParentFile().isDirectory()||f.getParentFile().mkdirs(),"Cache parent");
+    try(OutputStream out=new FileOutputStream(f)){
+     byte[] buf=new byte[8192];for(int n;(n=z.read(buf))!=-1;){total+=n;require(total<=96L*1024*1024,"Cache size limit");out.write(buf,0,n);}
+    }
+   }
+  }
+ }
+ private static void texPass(Context c,File root,File project,String label)throws Exception{
+  File exe=new File(c.getApplicationInfo().nativeLibraryDir,"libleaf_tectonic.so");
+  require(exe.canExecute(),"Missing APK-installed Tectonic");
+  File fonts=new File(root,"fonts.conf");
+  Files.write(fonts.toPath(),("<fontconfig><dir>/system/fonts</dir><cachedir>"+new File(root,"fontcache").getAbsolutePath()+"</cachedir></fontconfig>").getBytes(StandardCharsets.UTF_8));
+  File log=new File(root,"tex-"+label+".txt");
+  File pdf=new File(project,"paper.pdf");
+  Files.deleteIfExists(pdf.toPath());
+  Files.deleteIfExists(new File(project,"paper.log").toPath());
+  ProcessBuilder pb=new ProcessBuilder(exe.getAbsolutePath(),"-X","compile","--pass","tex","--untrusted","--only-cached","--bundle","https://relay.fullyjustified.net/default_bundle_v33.tar","--keep-logs","--keep-intermediates","paper.tex");
+  pb.directory(project).redirectErrorStream(true).redirectOutput(log);
+  pb.environment().put("HOME",root.getAbsolutePath());
+  pb.environment().put("TECTONIC_CACHE_DIR",new File(root,"cache").getAbsolutePath());
+  pb.environment().put("XDG_CACHE_HOME",new File(root,"cache").getAbsolutePath());
+  pb.environment().put("TECTONIC_UNTRUSTED_MODE","1");
+  pb.environment().put("FONTCONFIG_FILE",fonts.getAbsolutePath());
+  pb.environment().put("LD_LIBRARY_PATH",c.getApplicationInfo().nativeLibraryDir);
+  Process proc=pb.start();
+  long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(120);
+  while(!proc.waitFor(250,TimeUnit.MILLISECONDS)){
+   if(System.nanoTime()>deadline||log.length()>4L*1024*1024){proc.destroyForcibly();throw new IOException("TeX "+label+" timeout/log limit");}
+  }
+  require(proc.exitValue()==0,"TeX "+label+": "+text(log));
  }
 }

@@ -1,0 +1,102 @@
+name: Leaf complete offline bibliography PDF pipeline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/native-biber-pdf-pipeline.yml'
+      - 'experiments/biber-pipeline/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  phone-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-biber-x86_64-cli-verified
+          run-id: 47444043846
+          github-token: ${{ github.token }}
+          path: /tmp/biber-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-biber-arm64-assembled-build-only
+          run-id: 47444170320
+          github-token: ${{ github.token }}
+          path: /tmp/biber-arm
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tectonic-x86_64-unverified
+          run-id: 46762012092
+          github-token: ${{ github.token }}
+          path: /tmp/tectonic-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-tectonic-arm64-unverified
+          run-id: 46816015389
+          github-token: ${{ github.token }}
+          path: /tmp/tectonic-arm
+      - name: Seed bibliography resource cache
+        run: bash experiments/biber-pipeline/cache.sh /tmp/pipeline-cache
+      - name: Prepare matching fixture and package both architectures
+        run: |
+          (cd /tmp/biber-x64 && sha256sum -c results/runtime.sha256 && tar -xzf x86-biber-candidate.tar.gz)
+          (cd /tmp/biber-arm && sha256sum -c results/runtime.sha256 && tar -xzf arm64-biber-candidate.tar.gz)
+          bash experiments/biber-assembly/prepare-fixture.sh /tmp/biber-x64
+          cp -a /tmp/biber-x64/fixture /tmp/biber-arm/
+          bash experiments/biber-sandbox/package.sh /tmp/biber-x64 x86_64 stage-only
+          bash experiments/biber-sandbox/package.sh /tmp/biber-arm arm64-v8a stage-only
+          (cd /tmp/tectonic-x64 && sed 's|/tmp/leaf-native-android/||g' results/binary-sha256.txt | sha256sum -c)
+          (cd /tmp/tectonic-arm && sed 's|/tmp/leaf-native-arm64/||g' results/binary-sha256.txt | sha256sum -c)
+          target=experiments/biber-sandbox/app/src/main
+          cp /tmp/tectonic-x64/bin/tectonic "$target/jniLibs/x86_64/libleaf_tectonic.so"
+          cp /tmp/tectonic-x64/bin/libc++_shared.so "$target/jniLibs/x86_64/"
+          cp /tmp/tectonic-arm/bin/tectonic "$target/jniLibs/arm64-v8a/libleaf_tectonic.so"
+          cp /tmp/tectonic-arm/bin/libc++_shared.so "$target/jniLibs/arm64-v8a/"
+          cp /tmp/pipeline-cache/pipeline-cache.zip "$target/assets/"
+          gradle -p experiments/biber-sandbox assembleDebug assembleDebugAndroidTest
+          python3 - <<'PY'
+          import hashlib,pathlib,zipfile
+          root=pathlib.Path("experiments/biber-sandbox")
+          apk=next((root/"app/build/outputs/apk/debug").glob("*.apk"))
+          with zipfile.ZipFile(apk) as z:
+              for abi in ("x86_64","arm64-v8a"):
+                  for name in ("libleaf_perl.so","libperl.so","libleaf_tectonic.so"):
+                      assert hashlib.sha256(z.read("lib/"+abi+"/"+name)).digest()==hashlib.sha256((root/"app/src/main/jniLibs"/abi/name).read_bytes()).digest()
+                  assert "assets/biber-fixture-"+abi+".zip" in z.namelist()
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify offline application test on x86_64
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # BiberProbe validates the complete BBL inside instrumentation.
+          # Gradle may uninstall the target app after testing; do not pull
+          # private files after connectedDebugAndroidTest has returned.
+          script: gradle -p experiments/biber-sandbox -Pandroid.testInstrumentationRunnerArguments.class=app.leaf.biberprobe.BiberPipelineTest connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: biber-pdf-pipeline-diagnostics
+          path: |
+            experiments/biber-sandbox/app/build/outputs/androidTest-results/
+            /tmp/biber-x64/results/
+            /tmp/pipeline-cache/results/
+          if-no-files-found: warn
