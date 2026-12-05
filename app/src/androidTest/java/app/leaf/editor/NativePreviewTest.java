@@ -34,9 +34,12 @@ public class NativePreviewTest {
    assertArrayEquals(source,Files.readAllBytes(main.toPath()));
    try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(fd)){assertEquals(1,r.getPageCount());}
    byte[] previous=Files.readAllBytes(pdf.toPath());
+   File importedPdf=new File(project,"base.pdf");
+   Files.write(importedPdf.toPath(),previous);
    Files.write(main.toPath(),"\\documentclass{article}\\begin{document}\\leafnotacommand\\end{document}".getBytes("UTF-8"));
    assertNull(compile(scenario,project,main,pdf));
    assertArrayEquals(previous,Files.readAllBytes(pdf.toPath()));
+   assertArrayEquals(previous,Files.readAllBytes(importedPdf.toPath()));
   }
  }
  private File compile(ActivityScenario<MainActivity> scenario,File project,File main,File pdf)throws Exception{

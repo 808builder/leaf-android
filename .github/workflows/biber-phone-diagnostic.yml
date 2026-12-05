@@ -64,10 +64,10 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            gradle -p experiments/biber-sandbox connectedDebugAndroidTest
-            adb exec-out run-as app.leaf.biberprobe cat files/biber-fixture/project/paper.bbl > /tmp/biber-x64/results/sandbox.bbl
-            python3 experiments/biber-assembly/compare-bibliography.py /tmp/biber-x64/results/reference.bbl /tmp/biber-x64/results/sandbox.bbl
+          # BiberProbe validates the complete BBL inside instrumentation.
+          # Gradle may uninstall the target app after testing; do not pull
+          # private files after connectedDebugAndroidTest has returned.
+          script: gradle -p experiments/biber-sandbox connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: leaf-biber-phone-test-x64-verified-arm64-unverified

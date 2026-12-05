@@ -194,11 +194,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            gradle -p experiments/biber-sandbox connectedDebugAndroidTest
-            adb exec-out run-as app.leaf.biberprobe cat files/biber-fixture/project/paper.bbl > /tmp/leaf-assembly/results/sandbox.bbl
-            adb exec-out run-as app.leaf.biberprobe cat files/biber-fixture/biber-output.txt > /tmp/leaf-assembly/results/sandbox-biber.txt
-            python3 experiments/biber-assembly/compare-bibliography.py /tmp/leaf-assembly/results/reference.bbl /tmp/leaf-assembly/results/sandbox.bbl
+          script: gradle -p experiments/biber-sandbox connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:

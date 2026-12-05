@@ -5,3 +5,7 @@ Separate opt-in build (-PleafNativePreview=true) of the actual Leaf editor, with
 ## First preview build
 
 Run 47045055240 succeeded: real LocalCompiler integration test compiled the controlled fixture, rendered a PDF and preserved source and the previous PDF after invalid input. Candidate artifact 15689309294, approximately 54 MB compressed. ARM64 packaged and hash checked, not execution tested. Separate app ID prevents replacing normal Leaf. Runs 47045055254 (Android APK), 47045055355 (modular runtime) and 47045055224 (SIAM candidate) succeeded at the same commit. Preview is a trusted-test-only candidate, not a production release or general offline package set.
+
+## Imported stale output protection
+
+Before invoking Tectonic, delete only the matching job stem's copied PDF, log and BCF from the private temporary project and working directory. Keep BBL and user sources; original imported files are untouched. Extend the real editor regression with a preexisting valid imported PDF and invalid source, asserting failure and preservation of both the last rendered PDF and imported PDF. The new test is pending; general cache support and Biber integration remain outstanding.

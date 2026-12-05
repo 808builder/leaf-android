@@ -10,6 +10,8 @@ import java.io.File;
 public class BiberSandboxTest {
  @Test public void genuineBiberWithoutInternetPermission() throws Exception {
   Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
-  assertTrue(BiberProbe.run(c,new File(c.getFilesDir(),"biber-fixture")).startsWith("PASS:"));
+  String report=BiberProbe.run(c,new File(c.getFilesDir(),"biber-fixture"));
+  android.util.Log.i("LeafBiberProbe",report);
+  assertTrue(report,report.startsWith("PASS:"));
  }
 }

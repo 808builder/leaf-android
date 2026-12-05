@@ -60,6 +60,16 @@ final class NativePreviewCompiler {
     File target=inside(project,rel);mkdir(target.getParentFile());Files.copy(source.toPath(),target.toPath());
    }
    File source=inside(project,main);if(!source.isFile()||!source.getName().endsWith(".tex"))throw new IOException("Invalid main source");
+   String stem=source.getName().substring(0,source.getName().length()-4);
+   // Remove only same-job generated outputs from our private copy, never
+   // the user's project. Keep BBL and other intentional source inputs.
+   for(File dir:new File[]{source.getParentFile(),project}){
+    for(String suffix:new String[]{".pdf",".log",".bcf"}){
+     File stale=new File(dir,stem+suffix);
+     if(stale.isFile())Files.delete(stale.toPath());
+     else if(stale.exists())throw new IOException("Generated output path is not a regular file: "+stale.getName());
+    }
+   }
    File executable=new File(context.getApplicationInfo().nativeLibraryDir,"libleaf_tectonic.so");
    if(!executable.canExecute())throw new IOException("Native engine is not installed for this device");
    File fonts=new File(job,"fonts.conf");
@@ -77,7 +87,6 @@ final class NativePreviewCompiler {
     check();if(System.nanoTime()>deadline||output.length()>8L*1024*1024){process.destroyForcibly();throw new IOException("Native compiler timeout or log limit");}
    }
    check();String log=readLog(output);
-   String stem=source.getName().substring(0,source.getName().length()-4);
    File pdf=new File(source.getParentFile(),stem+".pdf");
    // Tectonic may put the output at the working directory instead.
    if(!pdf.isFile())pdf=new File(project,stem+".pdf");
