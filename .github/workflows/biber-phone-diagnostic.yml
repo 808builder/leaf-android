@@ -1,0 +1,83 @@
+name: Leaf Biber phone diagnostic
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/biber-phone-diagnostic.yml'
+      - 'experiments/biber-sandbox/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  phone-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-biber-x86_64-cli-verified
+          run-id: 47444043846
+          github-token: ${{ github.token }}
+          path: /tmp/biber-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-biber-arm64-assembled-build-only
+          run-id: 47444170320
+          github-token: ${{ github.token }}
+          path: /tmp/biber-arm
+      - name: Prepare matching fixture and package both architectures
+        run: |
+          (cd /tmp/biber-x64 && sha256sum -c results/runtime.sha256 && tar -xzf x86-biber-candidate.tar.gz)
+          (cd /tmp/biber-arm && sha256sum -c results/runtime.sha256 && tar -xzf arm64-biber-candidate.tar.gz)
+          bash experiments/biber-assembly/prepare-fixture.sh /tmp/biber-x64
+          cp -a /tmp/biber-x64/fixture /tmp/biber-arm/
+          bash experiments/biber-sandbox/package.sh /tmp/biber-x64 x86_64 stage-only
+          bash experiments/biber-sandbox/package.sh /tmp/biber-arm arm64-v8a
+          python3 - <<'PY'
+          import hashlib,pathlib,zipfile
+          root=pathlib.Path("experiments/biber-sandbox")
+          apk=next((root/"app/build/outputs/apk/debug").glob("*.apk"))
+          with zipfile.ZipFile(apk) as z:
+              for abi in ("x86_64","arm64-v8a"):
+                  for name in ("libleaf_perl.so","libperl.so"):
+                      assert hashlib.sha256(z.read("lib/"+abi+"/"+name)).digest()==hashlib.sha256((root/"app/src/main/jniLibs"/abi/name).read_bytes()).digest()
+                  assert "assets/biber-fixture-"+abi+".zip" in z.namelist()
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify offline application test on x86_64
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            gradle -p experiments/biber-sandbox connectedDebugAndroidTest
+            adb exec-out run-as app.leaf.biberprobe cat files/biber-fixture/project/paper.bbl > /tmp/biber-x64/results/sandbox.bbl
+            python3 experiments/biber-assembly/compare-bibliography.py /tmp/biber-x64/results/reference.bbl /tmp/biber-x64/results/sandbox.bbl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leaf-biber-phone-test-x64-verified-arm64-unverified
+          path: experiments/biber-sandbox/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: biber-phone-test-diagnostics
+          path: |
+            experiments/biber-sandbox/app/build/outputs/androidTest-results/
+            /tmp/biber-x64/results/
+          if-no-files-found: warn
