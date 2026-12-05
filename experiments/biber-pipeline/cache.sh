@@ -13,9 +13,25 @@ cd project
 sha256sum paper.tex refs.bib > "$root/results/source.sha256"
 timeout 300 "$root/bin/tectonic" -X compile --pass tex --untrusted --bundle https://relay.fullyjustified.net/default_bundle_v33.tar --keep-logs --keep-intermediates paper.tex 2>&1 | tee "$root/results/first-pass.txt"
 test -s paper.bcf
-# This first pass populates bibliography-related resources without using
-# host-generated output on the Android device. The bundle identity is
-# the same one already observed in the successful host regression.
+# Seed all bibliography and PDF resources, not just the first TeX pass.
+# Use matching host Biber and the normal driver for a fresh full compile.
+# Transport ONLY bundle cache files, never the generated BCF/BBL/PDF.
+cd "$root"
+mkdir full-project
+cp project/{paper.tex,refs.bib} full-project/
+docker run --rm -v "$root:/work" ubuntu:22.04 bash -ec '
+  export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 TECTONIC_CACHE_DIR=/work/cache TECTONIC_UNTRUSTED_MODE=1
+  apt-get update -qq
+  apt-get install -y --no-install-recommends biber ca-certificates fontconfig fonts-lmodern
+  biber --version | grep -Fx "biber version: 2.17"
+  cd /work/full-project
+  /work/bin/tectonic -X compile --untrusted --bundle https://relay.fullyjustified.net/default_bundle_v33.tar --keep-logs --keep-intermediates paper.tex
+  test -s paper.pdf
+  test -s paper.bbl
+' 2>&1 | tee "$root/results/full-pass.txt"
+sudo chown -R "$(id -u):$(id -g)" "$root"
+cd "$root/project"
+# The bundle identity is the one already observed in the successful regression.
 expected=6ffe055852f8faf66c0acbe1a7fb27f87b869a90bad1204f3bf4d9683f597c7c
 test -d "$root/cache/bundles/data/$expected"
 grep -Fx "$expected" "$root/cache/bundles/hashes/"*

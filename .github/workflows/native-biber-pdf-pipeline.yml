@@ -45,6 +45,13 @@ jobs:
           run-id: 46816015389
           github-token: ${{ github.token }}
           path: /tmp/tectonic-arm
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install pinned NDK
+        run: |
+          sdkmanager 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Seed bibliography resource cache
         run: bash experiments/biber-pipeline/cache.sh /tmp/pipeline-cache
       - name: Prepare matching fixture and package both architectures
@@ -63,6 +70,9 @@ jobs:
           cp /tmp/tectonic-arm/bin/tectonic "$target/jniLibs/arm64-v8a/libleaf_tectonic.so"
           cp /tmp/tectonic-arm/bin/libc++_shared.so "$target/jniLibs/arm64-v8a/"
           cp /tmp/pipeline-cache/pipeline-cache.zip "$target/assets/"
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$bin/x86_64-linux-android28-clang" -O2 -fPIE -pie -Wall -Wextra -Werror experiments/biber-pipeline/launcher.c -o "$target/jniLibs/x86_64/libleaf_biber_launcher.so"
+          "$bin/aarch64-linux-android28-clang" -O2 -fPIE -pie -Wall -Wextra -Werror experiments/biber-pipeline/launcher.c -o "$target/jniLibs/arm64-v8a/libleaf_biber_launcher.so"
           gradle -p experiments/biber-sandbox assembleDebug assembleDebugAndroidTest
           python3 - <<'PY'
           import hashlib,pathlib,zipfile
@@ -70,7 +80,7 @@ jobs:
           apk=next((root/"app/build/outputs/apk/debug").glob("*.apk"))
           with zipfile.ZipFile(apk) as z:
               for abi in ("x86_64","arm64-v8a"):
-                  for name in ("libleaf_perl.so","libperl.so","libleaf_tectonic.so"):
+                  for name in ("libleaf_perl.so","libperl.so","libleaf_tectonic.so","libleaf_biber_launcher.so"):
                       assert hashlib.sha256(z.read("lib/"+abi+"/"+name)).digest()==hashlib.sha256((root/"app/src/main/jniLibs"/abi/name).read_bytes()).digest()
                   assert "assets/biber-fixture-"+abi+".zip" in z.namelist()
           PY
@@ -90,7 +100,7 @@ jobs:
           # BiberProbe validates the complete BBL inside instrumentation.
           # Gradle may uninstall the target app after testing; do not pull
           # private files after connectedDebugAndroidTest has returned.
-          script: gradle -p experiments/biber-sandbox -Pandroid.testInstrumentationRunnerArguments.class=app.leaf.biberprobe.BiberPipelineTest connectedDebugAndroidTest
+          script: gradle -p experiments/biber-sandbox -Pandroid.testInstrumentationRunnerArguments.class=app.leaf.biberprobe.BiberPipelineTest connectedDebugAndroidTest --info
       - uses: actions/upload-artifact@v4
         if: always()
         with:

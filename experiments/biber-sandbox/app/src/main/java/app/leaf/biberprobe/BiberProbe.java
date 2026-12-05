@@ -79,13 +79,24 @@ final class BiberProbe {
   require(expected.size()==2&&expected.equals(actual),"Bibliography entries differ from Linux reference");
   require(actual.get(0).startsWith("\\entry{alpha}{article}")&&actual.get(1).startsWith("\\entry{zeta}{article}")&&actual.get(0).contains("García"),"Wrong order or Unicode");
   if(pipeline){
-   texPass(c,root,project,"second");
-   texPass(c,root,project,"third");
-   require(Arrays.equals(bibBytes,Files.readAllBytes(bib.toPath()))&&Arrays.equals(texBytes,Files.readAllBytes(tex.toPath())),"Source changed during TeX passes");
-   require(expected.equals(entries(text(output))),"Bibliography changed during final TeX passes");
-   String finalLog=text(new File(project,"paper.log"));
+   // The TeX-only pass emits XDV, not PDF. Run the default driver in a
+   // separate clean directory with its supported tectonic-biber override.
+   File fresh=new File(root,"full-project");require(fresh.mkdir(),"Cannot create fresh project");
+   Files.copy(tex.toPath(),new File(fresh,"paper.tex").toPath());
+   Files.copy(bib.toPath(),new File(fresh,"refs.bib").toPath());
+   File launcher=new File(c.getApplicationInfo().nativeLibraryDir,"libleaf_biber_launcher.so");
+   require(launcher.canExecute(),"APK-installed Biber launcher not executable");
+   File tools=new File(root,"tools");require(tools.mkdir(),"Cannot create tool directory");
+   Files.createSymbolicLink(new File(tools,"tectonic-biber").toPath(),launcher.toPath());
+   File marker=new File(root,"biber-invoked.txt");
+   require(!marker.exists(),"Stale launcher marker");
+   texPass(c,root,fresh,"full");
+   require(marker.isFile()&&text(marker).contains("native fixture Biber"),"Tectonic did not invoke native launcher");
+   require(Arrays.equals(bibBytes,Files.readAllBytes(new File(fresh,"refs.bib").toPath()))&&Arrays.equals(texBytes,Files.readAllBytes(new File(fresh,"paper.tex").toPath())),"Source changed during TeX passes");
+   require(expected.equals(entries(text(new File(fresh,"paper.bbl")))),"Bibliography differs in full TeX pipeline");
+   String finalLog=text(new File(fresh,"paper.log"));
    require(!Pattern.compile("Citation.*undefined|There were undefined references|Empty bibliography|Please \\(re\\)run Biber",Pattern.CASE_INSENSITIVE).matcher(finalLog).find(),finalLog);
-   File pdf=new File(project,"paper.pdf");
+   File pdf=new File(fresh,"paper.pdf");
    require(pdf.isFile()&&pdf.length()>1000,"Missing final PDF");
    try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(pdf,android.os.ParcelFileDescriptor.MODE_READ_ONLY);android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd)){
     require(renderer.getPageCount()==1,"Unexpected PDF page count");
@@ -120,7 +131,18 @@ final class BiberProbe {
   File pdf=new File(project,"paper.pdf");
   Files.deleteIfExists(pdf.toPath());
   Files.deleteIfExists(new File(project,"paper.log").toPath());
-  ProcessBuilder pb=new ProcessBuilder(exe.getAbsolutePath(),"-X","compile","--pass","tex","--untrusted","--only-cached","--bundle","https://relay.fullyjustified.net/default_bundle_v33.tar","--keep-logs","--keep-intermediates","paper.tex");
+  boolean full=label.equals("full");
+  ProcessBuilder pb=new ProcessBuilder(exe.getAbsolutePath(),"-X","compile","--pass",full?"default":"tex","--untrusted","--only-cached","--bundle","https://relay.fullyjustified.net/default_bundle_v33.tar","--keep-logs","--keep-intermediates","paper.tex");
+  if(full){
+   String arch=System.getProperty("os.arch","").equals("aarch64")?"aarch64-android":"x86_64-android";
+   File core=new File(root,"lib/perl5/5.36.3/"+arch);
+   pb.environment().put("PATH",new File(root,"tools").getAbsolutePath()+":/system/bin");
+   pb.environment().put("PERL5LIB",new File(root,"payload/vendor").getAbsolutePath()+":"+core.getAbsolutePath()+":"+core.getParentFile().getAbsolutePath());
+   pb.environment().put("LEAF_FIXTURE_PERL",new File(c.getApplicationInfo().nativeLibraryDir,"libleaf_perl.so").getAbsolutePath());
+   pb.environment().put("LEAF_FIXTURE_BIBER",new File(root,"payload/bin/biber").getAbsolutePath());
+   pb.environment().put("LEAF_FIXTURE_MARKER",new File(root,"biber-invoked.txt").getAbsolutePath());
+   pb.environment().put("TMPDIR",c.getCacheDir().getAbsolutePath());
+  }
   pb.directory(project).redirectErrorStream(true).redirectOutput(log);
   pb.environment().put("HOME",root.getAbsolutePath());
   pb.environment().put("TECTONIC_CACHE_DIR",new File(root,"cache").getAbsolutePath());
@@ -133,6 +155,6 @@ final class BiberProbe {
   while(!proc.waitFor(250,TimeUnit.MILLISECONDS)){
    if(System.nanoTime()>deadline||log.length()>4L*1024*1024){proc.destroyForcibly();throw new IOException("TeX "+label+" timeout/log limit");}
   }
-  require(proc.exitValue()==0,"TeX "+label+": "+text(log));
+  if(proc.exitValue()!=0){String report="TeX "+label+": "+text(log);android.util.Log.e("LeafBiberPipeline",report);throw new IOException(report); }
  }
 }
