@@ -1,13 +1,15 @@
 plugins { id 'com.android.application' }
-def nativePreview = providers.gradleProperty('leafNativePreview').orElse('false').get() == 'true'
+def nativeBiber = providers.gradleProperty('leafNativeBiber').orElse('false').get() == 'true'
+def nativePreview = nativeBiber || providers.gradleProperty('leafNativePreview').orElse('false').get() == 'true'
 android { namespace 'app.leaf.editor'; compileSdk 35
  buildFeatures { buildConfig true }
  defaultConfig { applicationId 'app.leaf.editor'; minSdk 26; targetSdk 35; versionCode 1; versionName '0.2-alpha'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   buildConfigField 'boolean', 'NATIVE_PREVIEW', nativePreview.toString()
-  manifestPlaceholders = [leafLabel: nativePreview ? 'Leaf Native Preview' : 'Leaf']
-  if (nativePreview) { applicationIdSuffix '.nativepreview'; minSdk 28 }
+  buildConfigField 'boolean', 'NATIVE_BIBER', nativeBiber.toString()
+  manifestPlaceholders = [leafLabel: nativeBiber ? 'Leaf Native Biber Preview' : nativePreview ? 'Leaf Native Preview' : 'Leaf']
+  if (nativePreview) { applicationIdSuffix (nativeBiber ? '.nativebiber' : '.nativepreview'); minSdk 28 }
  }
- if (nativePreview) { packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libleaf_tectonic.so'] } } }
+ if (nativePreview) { packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += ['**/libleaf_tectonic.so','**/libleaf_perl.so','**/libperl.so','**/libleaf_biber_launcher.so'] } } }
 }
 
 dependencies {

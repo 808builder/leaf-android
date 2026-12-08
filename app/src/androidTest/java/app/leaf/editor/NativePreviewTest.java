@@ -42,6 +42,28 @@ public class NativePreviewTest {
    assertArrayEquals(previous,Files.readAllBytes(importedPdf.toPath()));
   }
  }
+ @Test public void nativeBiberEditorCompilesFreshBibliography()throws Exception{
+  Assume.assumeTrue(BuildConfig.NATIVE_BIBER);
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> dir=new AtomicReference<>();
+   scenario.onActivity(a->{
+    assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,a.checkSelfPermission(android.Manifest.permission.INTERNET));
+    try{
+     File root=Files.createTempDirectory(a.getCacheDir().toPath(),"editor-biber-").toFile();
+     File project=new File(root,"project");assertTrue(project.mkdir());
+     try(InputStream in=a.getAssets().open("biber-editor-fixture/paper.tex")){Files.copy(in,new File(project,"manuscript.tex").toPath());}
+     try(InputStream in=a.getAssets().open("biber-editor-fixture/refs.bib")){Files.copy(in,new File(project,"refs.bib").toPath());}
+     dir.set(root);
+    }catch(IOException e){throw new AssertionError(e);}
+   });
+   File project=new File(dir.get(),"project"),main=new File(project,"manuscript.tex"),bib=new File(project,"refs.bib"),pdf=new File(dir.get(),"result.pdf");
+   byte[] source=Files.readAllBytes(main.toPath()),refs=Files.readAllBytes(bib.toPath());
+   assertNotNull("Native editor bibliography compile failed",compile(scenario,project,main,pdf));
+   assertArrayEquals(source,Files.readAllBytes(main.toPath()));assertArrayEquals(refs,Files.readAllBytes(bib.toPath()));
+   assertFalse(new File(project,"manuscript.bcf").exists());assertFalse(new File(project,"manuscript.bbl").exists());
+   try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(fd)){assertEquals(1,r.getPageCount());}
+  }
+ }
  private File compile(ActivityScenario<MainActivity> scenario,File project,File main,File pdf)throws Exception{
   CountDownLatch latch=new CountDownLatch(1);AtomicReference<File> result=new AtomicReference<>();AtomicReference<String> log=new AtomicReference<>();
   scenario.onActivity(a->{try{new LocalCompiler(a,project,main,pdf,(file,message)->{result.set(file);log.set(message);latch.countDown();}).start();}catch(Exception e){throw new AssertionError(e);}});

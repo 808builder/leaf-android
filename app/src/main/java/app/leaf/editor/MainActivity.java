@@ -73,6 +73,10 @@ public class MainActivity extends Activity {
  boolean destroying;
  int automaticRecoveries;
  void compile(){
+  if(BuildConfig.NATIVE_BIBER&&compiler==null&&project!=null&&!getPreferences(0).getBoolean("native-biber-trusted:"+project.getName(),false)){
+   final String trustKey="native-biber-trusted:"+project.getName();
+   new AlertDialog.Builder(this).setTitle("Experimental native compiler").setMessage("Only compile projects you trust. This preview runs native code under Leaf’s app identity, not a separate isolated worker. Offline package coverage is limited.").setNegativeButton("Cancel",null).setPositiveButton("Trust this project and compile",(dialog,which)->{getPreferences(0).edit().putBoolean(trustKey,true).apply();compile();}).show();return;
+  }
   if(!importingPack&&compiler==null)automaticRecoveries=0;
   compileAttempt();
  }
@@ -87,7 +91,7 @@ public class MainActivity extends Activity {
    if(source!=null)try{revisions.checkpoint(project.getName(),relative(source),source,true);}catch(IOException e){android.util.Log.w("Leaf","Revision checkpoint unavailable",e);}
    editor.setEnabled(false);keys.setEnabled(false);for(int i=0;i<keys.getChildCount();i++)keys.getChildAt(i).setEnabled(false);
    for(int i=0;i<bar.getChildCount();i++)bar.getChildAt(i).setEnabled(false);
-   compileButton.setText("Cancel");status.setText(BuildConfig.NATIVE_PREVIEW?"Compiling with experimental native XeTeX…":"Compiling locally…");
+   compileButton.setText("Cancel");status.setText(BuildConfig.NATIVE_BIBER?"Compiling with native XeTeX + Biber…":BuildConfig.NATIVE_PREVIEW?"Compiling with experimental native XeTeX…":"Compiling locally…");
    compiler=new LocalCompiler(this,project,main,pdfFile(),(pdf,log)->{
     Map<String,List<String>> missing=compiler==null?Collections.emptyMap():compiler.missingPacks();
     compiler=null;compileLog=log;unlock();

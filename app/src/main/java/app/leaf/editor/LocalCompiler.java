@@ -201,6 +201,6 @@ final class LocalCompiler {
     log+="\n\nOptional font resources requested: "+String.join(", ",entry.getValue())+"\nInstall "+entry.getKey()+".zip from the matching runtime catalog and compile again.\n";
    }
   }
-  temp.delete();callback.done(ok?output:null,(BuildConfig.NATIVE_PREVIEW?"Runtime: native Tectonic preview (limited offline cache)\n":runtime==null?"Runtime: bundled\n":"Runtime: installed packs\n")+(ok?log:figureDiagnostics(log)));
+  temp.delete();callback.done(ok?output:null,(BuildConfig.NATIVE_BIBER?"Runtime: native Tectonic + Biber (experimental limited offline cache)\n":BuildConfig.NATIVE_PREVIEW?"Runtime: native Tectonic preview (limited offline cache)\n":runtime==null?"Runtime: bundled\n":"Runtime: installed packs\n")+(ok?log:figureDiagnostics(log)));
  }
 }

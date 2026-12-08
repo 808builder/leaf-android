@@ -7,7 +7,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.*;
 
-/** Preview only: restricted offline fixture cache; no Biber or automatic fallback. */
+/** Experimental native compilation for trusted projects with a limited bundled resource cache. */
 final class NativePreviewCompiler {
  private final Context context;
  private final File root;
@@ -55,6 +55,7 @@ final class NativePreviewCompiler {
    long bytes=0;
    for(File source:files){
     check();String rel=root.toPath().relativize(source.toPath()).toString();
+    if(BuildConfig.NATIVE_BIBER&&(source.getName().equals("tectonic-biber")||source.getName().equals("biber")))throw new IOException("Project-supplied compiler launchers are not allowed");
     if(!source.getCanonicalPath().startsWith(root.getCanonicalPath()+File.separator)||Files.isSymbolicLink(source.toPath()))throw new IOException("Unsafe source");
     bytes+=source.length();if(bytes>128L*1024*1024)throw new IOException("Project size limit");
     File target=inside(project,rel);mkdir(target.getParentFile());Files.copy(source.toPath(),target.toPath());
@@ -70,6 +71,8 @@ final class NativePreviewCompiler {
      else if(stale.exists())throw new IOException("Generated output path is not a regular file: "+stale.getName());
     }
    }
+   File marker=new File(job,"biber-invoked.txt");
+   if(BuildConfig.NATIVE_BIBER&&!stem.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,119}"))throw new IOException("Native Biber preview requires a simple main filename (letters, numbers, dots, hyphens or underscores).");
    File executable=new File(context.getApplicationInfo().nativeLibraryDir,"libleaf_tectonic.so");
    if(!executable.canExecute())throw new IOException("Native engine is not installed for this device");
    File fonts=new File(job,"fonts.conf");
@@ -81,6 +84,7 @@ final class NativePreviewCompiler {
    Map<String,String> env=pb.environment();env.put("HOME",job.getAbsolutePath());
    env.put("TECTONIC_CACHE_DIR",new File(job,"cache").getAbsolutePath());env.put("XDG_CACHE_HOME",new File(job,"cache").getAbsolutePath());
    env.put("TECTONIC_UNTRUSTED_MODE","1");env.put("FONTCONFIG_FILE",fonts.getAbsolutePath());env.put("LD_LIBRARY_PATH",context.getApplicationInfo().nativeLibraryDir);
+   if(BuildConfig.NATIVE_BIBER)prepareBiber(job,stem,marker,env);
    synchronized(this){check();process=pb.start();}
    long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(150);
    while(!process.waitFor(250,TimeUnit.MILLISECONDS)){
@@ -92,11 +96,58 @@ final class NativePreviewCompiler {
    if(!pdf.isFile())pdf=new File(project,stem+".pdf");
    File texLog=new File(pdf.getParentFile(),stem+".log");log+="\n"+readLog(texLog);
    if(process.exitValue()!=0)throw new IOException(log);
-   if(new File(pdf.getParentFile(),stem+".bcf").exists()||new File(project,stem+".bcf").exists()||log.contains("There were undefined references")||log.contains("undefined citations"))throw new IOException("Biber/unresolved references are not supported by this preview.\n"+log);
+   boolean bcf=new File(pdf.getParentFile(),stem+".bcf").isFile()||new File(project,stem+".bcf").isFile();
+   if(bcf){
+    if(!BuildConfig.NATIVE_BIBER)throw new IOException("Biber is not installed in this preview.\n"+log);
+    if(!marker.isFile()||!readLog(marker).contains("Leaf native Biber: "+stem))throw new IOException("Native Biber invocation was not confirmed.\n"+log);
+    File bbl=new File(pdf.getParentFile(),stem+".bbl");
+    if(!bbl.isFile())bbl=new File(project,stem+".bbl");
+    if(!bbl.isFile()||bbl.length()==0)throw new IOException("Missing bibliography output.\n"+log);
+    log+="\n"+readLog(marker);
+   }
+   if(java.util.regex.Pattern.compile("Citation.*undefined|There were undefined references|undefined citations|Empty bibliography|Please \\(re\\)run Biber",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(log).find())throw new IOException("Unresolved references.\n"+log);
    if(!pdf.isFile()||pdf.length()<5||pdf.length()>64L*1024*1024)throw new IOException("Missing or oversized PDF\n"+log);
    synchronized(this){check();Files.copy(pdf.toPath(),destination.toPath(),StandardCopyOption.REPLACE_EXISTING);}
    return "Leaf native preview: SUCCESS\n"+log;
   }finally{if(process!=null&&process.isAlive())process.destroyForcibly();if(cancelled)destination.delete();delete(job);}
+ }
+
+ private void prepareBiber(File job,String stem,File marker,Map<String,String> env)throws IOException{
+  String cpu=System.getProperty("os.arch","");
+  String abi,arch;
+  if(cpu.equals("aarch64")||cpu.equals("arm64")){abi="arm64-v8a";arch="aarch64-android";}
+  else if(cpu.equals("x86_64")||cpu.equals("amd64")){abi="x86_64";arch="x86_64-android";}
+  else throw new IOException("Unsupported architecture: "+cpu);
+  File runtime=new File(job,"biber-runtime");mkdir(runtime);
+  try(ZipInputStream z=new ZipInputStream(context.getAssets().open("biber-runtime-"+abi+".zip"))){
+   long total=0;int count=0;
+   for(ZipEntry e;(e=z.getNextEntry())!=null;){
+    check();if(++count>20000)throw new IOException("Biber runtime entry limit");
+    String name=e.getName();
+    if(!name.startsWith("lib/")&&!name.startsWith("payload/"))throw new IOException("Unexpected Biber runtime entry");
+    File f=inside(runtime,name);
+    if(e.isDirectory()){mkdir(f);continue;}mkdir(f.getParentFile());
+    try(OutputStream out=new FileOutputStream(f)){
+     byte[] b=new byte[8192];for(int n;(n=z.read(b))!=-1;){check();total+=n;if(total>256L*1024*1024)throw new IOException("Biber runtime size limit");out.write(b,0,n);}
+    }
+    if(!f.setReadOnly())throw new IOException("Cannot protect runtime file");
+   }
+  }
+  File nativeDir=new File(context.getApplicationInfo().nativeLibraryDir);
+  File perl=new File(nativeDir,"libleaf_perl.so"),launcher=new File(nativeDir,"libleaf_biber_launcher.so");
+  File script=new File(runtime,"payload/bin/biber"),core=new File(runtime,"lib/perl5/5.36.3/"+arch);
+  if(!perl.canExecute()||!launcher.canExecute()||!script.isFile()||!core.isDirectory())throw new IOException("Incomplete native Biber runtime");
+  File tools=new File(job,"tools");mkdir(tools);
+  Files.createSymbolicLink(new File(tools,"tectonic-biber").toPath(),launcher.toPath());
+  File temp=new File(job,"tmp");mkdir(temp);
+  env.remove("PERL5OPT");env.remove("PERLLIB");env.remove("BIBER_CONFIG");
+  env.put("PATH",tools.getAbsolutePath()+":/system/bin");
+  env.put("TMPDIR",temp.getAbsolutePath());
+  env.put("PERL5LIB",new File(runtime,"payload/vendor").getAbsolutePath()+":"+core.getAbsolutePath()+":"+core.getParentFile().getAbsolutePath());
+  env.put("LEAF_BIBER_PERL",perl.getAbsolutePath());
+  env.put("LEAF_BIBER_SCRIPT",script.getAbsolutePath());
+  env.put("LEAF_BIBER_STEM",stem);
+  env.put("LEAF_BIBER_MARKER",marker.getAbsolutePath());
  }
  private static void delete(File f){if(Files.isSymbolicLink(f.toPath())){f.delete();return;}File[] children=f.listFiles();if(children!=null)for(File child:children)delete(child);f.delete();}
 }
