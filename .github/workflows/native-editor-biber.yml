@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/native-editor-biber.yml'
       - 'experiments/editor-biber/**'
+      - 'app/src/main/java/app/leaf/editor/NativePreviewCompiler.java'
+      - 'app/build.gradle'
+      - 'experiments/biber-pipeline/cache.sh'
       - 'app/src/androidTest/java/app/leaf/editor/NativePreviewTest.java'
 permissions:
   contents: read
@@ -62,6 +65,8 @@ jobs:
           packages: platform-tools
       - name: Prepare full bibliography resource cache
         run: bash experiments/biber-pipeline/cache.sh /tmp/pipeline-cache
+      - name: Expand academic package resource cache
+        run: bash experiments/editor-biber/seed-academic.sh
       - name: Install pinned NDK
         run: |
           sdkmanager 'ndk;27.2.12479018'
@@ -87,6 +92,9 @@ jobs:
           with zipfile.ZipFile(apk) as z:
               for abi,src in [('x86_64','/tmp/native-x64'),('arm64-v8a','/tmp/native-arm')]:
                   assert hashlib.sha256(z.read('lib/'+abi+'/libleaf_tectonic.so')).digest()==hashlib.sha256(pathlib.Path(src+'/bin/tectonic').read_bytes()).digest()
+                  for name in ("libleaf_perl.so","libperl.so","libleaf_biber_launcher.so"):
+                      expected=pathlib.Path("app/src/main/jniLibs")/abi/name
+                      assert hashlib.sha256(z.read("lib/"+abi+"/"+name)).digest()==hashlib.sha256(expected.read_bytes()).digest()
           PY
       - name: Enable KVM
         run: |

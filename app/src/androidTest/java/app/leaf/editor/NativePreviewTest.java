@@ -64,6 +64,30 @@ public class NativePreviewTest {
    try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(fd)){assertEquals(1,r.getPageCount());}
   }
  }
+ @Test public void nativeEditorAcademicPackagesAndGraphics()throws Exception{
+  Assume.assumeTrue(BuildConfig.NATIVE_BIBER);
+  try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+   AtomicReference<File> dir=new AtomicReference<>();
+   scenario.onActivity(a->{
+    try{
+     File root=Files.createTempDirectory(a.getCacheDir().toPath(),"academic-test-").toFile();
+     File project=new File(root,"project");assertTrue(project.mkdir());
+     for(String name:new String[]{"paper.tex","refs.bib","sections/method.tex","figures/sample.png"}){
+      File file=new File(project,name);file.getParentFile().mkdirs();
+      try(InputStream in=a.getAssets().open("academic-fixture/"+name)){Files.copy(in,file.toPath());}
+     }
+     dir.set(root);
+    }catch(IOException e){throw new AssertionError(e);}
+   });
+   File project=new File(dir.get(),"project"),main=new File(project,"paper.tex"),pdf=new File(dir.get(),"result.pdf");
+   java.util.Map<String,byte[]> originals=new java.util.HashMap<>();
+   for(String name:new String[]{"paper.tex","refs.bib","sections/method.tex","figures/sample.png"})originals.put(name,Files.readAllBytes(new File(project,name).toPath()));
+   assertNotNull("Academic project compilation failed",compile(scenario,project,main,pdf));
+   for(java.util.Map.Entry<String,byte[]> e:originals.entrySet())assertArrayEquals(e.getKey(),e.getValue(),Files.readAllBytes(new File(project,e.getKey()).toPath()));
+   assertFalse(new File(project,"paper.bbl").exists());
+   try(ParcelFileDescriptor fd=ParcelFileDescriptor.open(pdf,ParcelFileDescriptor.MODE_READ_ONLY);PdfRenderer r=new PdfRenderer(fd)){assertTrue(r.getPageCount()>=1);}
+  }
+ }
  private File compile(ActivityScenario<MainActivity> scenario,File project,File main,File pdf)throws Exception{
   CountDownLatch latch=new CountDownLatch(1);AtomicReference<File> result=new AtomicReference<>();AtomicReference<String> log=new AtomicReference<>();
   scenario.onActivity(a->{try{new LocalCompiler(a,project,main,pdf,(file,message)->{result.set(file);log.set(message);latch.countDown();}).start();}catch(Exception e){throw new AssertionError(e);}});

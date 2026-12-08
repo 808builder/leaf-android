@@ -1,0 +1,31 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb,mathtools,esint,mathrsfs}
+\usepackage{graphicx,xcolor,booktabs}
+\usepackage{algorithm,algpseudocode}
+\usepackage{hyperref}
+\usepackage[backend=biber,sorting=nyt]{biblatex}
+\addbibresource{refs.bib}
+\begin{document}
+\section{Academic compilation regression}
+\input{sections/method}
+\begin{algorithm}[ht]
+\caption{Iteration}\label{alg:iteration}
+\begin{algorithmic}[1]
+\State $x\gets 1$
+\While{$x>0$}
+\State $x\gets x-1$
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.2\linewidth]{figures/sample.png}
+\caption{Raster figure}\label{fig:sample}
+\end{figure}
+\begin{tabular}{lr}\toprule Quantity & Value\\\midrule Error & 0.01\\\bottomrule\end{tabular}
+
+See Algorithm~\ref{alg:iteration}, Figure~\ref{fig:sample} and Equation~\eqref{eq:test}.
+\textcolor{blue}{\href{https://example.org}{Example link}}.
+The references are \cite{alpha,zeta}.
+\printbibliography
+\end{document}

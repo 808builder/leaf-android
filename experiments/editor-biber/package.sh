@@ -30,6 +30,8 @@ PY
 done
 mkdir -p "$target/assets/biber-editor-fixture"
 cp experiments/biber-assembly/fixture/{paper.tex,refs.bib} "$target/assets/biber-editor-fixture/"
+mkdir -p "$target/assets/academic-fixture"
+cp -a /tmp/academic-fixture/. "$target/assets/academic-fixture/"
 # Merge the original base and full bibliography resource caches. Neither
 # contains host format binaries or pre-generated user output.
 mkdir -p /tmp/editor-cache
@@ -37,4 +39,11 @@ cp -a /tmp/native-cache/cache /tmp/editor-cache/
 cp /tmp/native-cache/base.tex /tmp/editor-cache/
 cp -a /tmp/pipeline-cache/stage/cache/. /tmp/editor-cache/cache/
 (cd /tmp/editor-cache && zip -qr "$target/assets/native-fixture.zip" cache base.tex)
+python3 - "$target/assets/native-fixture.zip" <<'PY'
+import sys,zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    entries=[i for i in z.infolist() if i.filename.startswith("cache/")]
+    assert len(z.infolist())<=12000,"Native cache exceeds entry limit"
+    assert sum(i.file_size for i in entries)<=96*1024*1024,"Native cache exceeds unpack limit"
+PY
 du -h "$target/assets/"*.zip
